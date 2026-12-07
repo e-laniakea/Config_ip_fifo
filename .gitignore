@@ -1,0 +1,12 @@
+/build/
+/.Xil/
+/work/
+/transcript
+/*.wlf
+/*.jou
+/*.log
+__pycache__/
+*.vvp
+*.pb
+xsim.dir/
+webtalk*
