@@ -57,7 +57,7 @@ Before designing `Config_ip_fifo`, four legacy FIFO variants were audited agains
 
 ### 2.3 Async-Assert / Sync-Deassert Reset Bridge (`fifo_rst_sync.v`)
 - Implements the async-assert / sync-deassert reset synchronizer [2] (Sec. 5.5).
-- In `FIFO_ASYNC = 1` mode, `wrst_n & rrst_n` asserts reset asynchronously in both clock domains simultaneously, while each domain releases reset synchronously to its own clock after `SYNC_STAGES` edges.
+- With `FIFO_ASYNC=1, RESET_SYNC_EN=1`, either reset flushes both domains; release is synchronized locally. With `RESET_SYNC_EN=0`, external reset bridges must provide this coordinated flush and local synchronous release; independent one-sided resets are unsupported.
 - `wr_rst_busy` and `rd_rst_busy` mask `wr_accept`, `rd_accept`, and `valid`, and force `full = 1` / `empty = 1` during reset release so neither side can access half-reset pointers.
 
 ### 2.4 Synchronous Asymmetric Memory (`fifo_mem.v`)
@@ -73,8 +73,8 @@ Before designing `Config_ip_fifo`, four legacy FIFO variants were audited agains
 - Conserves total read-side word count exactly: `rd_data_count = core_rd_data_count + adapter_occ`.
 - As with Xilinx FIFO Generator FWFT mode (PG057), the 2-entry prefetch buffer adds `+2` read words of effective capacity (`WRITE_DEPTH + 2` for 1:1 width).
 
-### 2.6 Timing Constraints (`constraints/config_fifo_cdc.xdc`)
-- Rather than applying a blanket `set_false_path` between `wclk` and `rclk` (which allows unbounded routing skew across Gray-code bits and can break single-bit-change CDC assumptions), `config_fifo_cdc.xdc` applies:
+### 2.6 Timing Constraints (`constraints/config_fifo_cdc.tcl`)
+- Rather than applying a blanket `set_false_path` between `wclk` and `rclk` (which allows unbounded routing skew across Gray-code bits and can break single-bit-change CDC assumptions), `config_fifo_cdc.tcl` applies:
   - `set_max_delay -datapath_only` bounded to `min(T_wclk, T_rclk)` on `u_wptr_ctrl/wptr_reg* → u_sync_w2r/sync_pipe_reg[0]*` and `u_rptr_ctrl/rptr_reg* → u_sync_r2w/sync_pipe_reg[0]*`.
   - `set_false_path` strictly scoped to the async reset clear pins (`u_*rst_sync/rst_pipe_reg*/CLR`) and the Gray-protected Distributed LUT-RAM array crossing (`u_mem/*G_LUTRAM.mem_reg* → u_mem/*G_LUTRAM.rdata_q_reg*`).
 

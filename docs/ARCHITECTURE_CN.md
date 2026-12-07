@@ -56,7 +56,7 @@
 
 ### 2.3 异步断言 / 同步释放复位桥（`fifo_rst_sync.v`）
 - 采用异步断言 / 同步释放复位同步器 [2]（Sec. 5.5）。
-- 异步模式下通过 `wrst_n & rrst_n` 同步拉低两端复位，各时钟域经 `SYNC_STAGES` 拍后独立同步释放。
+- 异步模式且 `RESET_SYNC_EN=1` 时，`wrst_n & rrst_n` 异步清空两端，各时钟域经 `SYNC_STAGES` 拍后独立同步释放。设为 `0` 时，外部必须同时清空两域、分别同步释放，严禁单侧复位后继续读写旧队列。
 - 复位释放期间输出 `wr_rst_busy` / `rd_rst_busy` 屏蔽读写使能并拉高 `full`/`empty`，杜绝跨时钟域复位不同步导致的指针错乱。
 
 ### 2.4 同步非对称双口存储体（`fifo_mem.v`）
@@ -71,7 +71,7 @@
 - 当管道剩余空间非零时组合发出预取请求（`core_rd_en = !core_empty && !rd_rst_busy && (next_occ < 2)`），且读侧计数 `rd_data_count = core_rd_data_count + adapter_occ` 严格守恒。
 - 与 Xilinx FIFO Generator PG057 一致，FWFT 2 级预取缓冲提供额外 `+2` 字有效容量（1:1 位宽下有效深度为 `WRITE_DEPTH + 2`）。
 
-### 2.6 分域时序约束（`constraints/config_fifo_cdc.xdc`）
+### 2.6 分域时序约束（`constraints/config_fifo_cdc.tcl`）
 - 摒弃危险的全局 `set_false_path`（全局 false path 会导致格雷码多 bit 间走线偏斜失控，破坏单 bit 翻转前提），改用：
   - 对 `u_wptr_ctrl/wptr_reg* → u_sync_w2r/sync_pipe_reg[0]*` 与 `u_rptr_ctrl/rptr_reg* → u_sync_r2w/sync_pipe_reg[0]*` 施加 `set_max_delay -datapath_only`，上限为 `min(T_wclk, T_rclk)`。
   - 仅对复位同步器的异步清零端（`u_*rst_sync/rst_pipe_reg*/CLR`）以及受格雷码空满协议保护的分布式 LUT-RAM 跨时钟域数组路径（`u_mem/*G_LUTRAM.mem_reg* → u_mem/*G_LUTRAM.rdata_q_reg*`）施加精准 `set_false_path`。

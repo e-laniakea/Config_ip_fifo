@@ -129,6 +129,8 @@ module config_fifo #(
                     .rst_busy    (rd_rst_busy_int)
                 );
             end else begin : G_RNOSYNC
+                // External reset bridges must flush both domains together and
+                // release synchronously to their respective clocks.
                 assign wrst_n_int      = wrst_n;
                 assign rrst_n_int      = rrst_n;
                 assign wr_rst_busy_int = ~wrst_n;

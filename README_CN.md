@@ -1,5 +1,11 @@
 # Config_ip_fifo
 
+**集成约定。** 建议保留 `RESET_SYNC_EN=1`；若旁路，外部必须同时复位两域、在各自时钟域同步释放，并在复位期间阻止交易。单侧复位后旧队列失效。FWFT 模式下，下游停读时可预取两字，写侧可补满释放的 RAM 空间；`full` 和 `wr_data_count` 对应写侧存储，`rd_data_count` 包含预取读字，两域间还存在同步延迟。AXI `DATA_WIDTH` 必须为整字节，`USER_WIDTH` 必须大于零。
+
+仅对异步实例、在定义两侧时钟后加载 `constraints/config_fifo_cdc.tcl`。检查两个方向均报告非零位数，并在布线后检查例外覆盖；不要用时钟组或假路径覆盖这些路径。
+
+旧工程升级：从约束集中移除原 `.xdc`。综合后用 `source` 执行 Tcl 文件，不要用 `read_xdc`；在系统工程中，先用 `current_instance` 选中目标 FIFO，执行后再用不带参数的 `current_instance` 返回顶层，对各异步实例分别执行。
+
 [English](README.md) | [中文文档](README_CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -25,7 +31,7 @@
 ```text
 Config_ip_fifo/
 ├── rtl/                 # config_fifo、config_fifo_axis、指针控制、SDP RAM、FWFT、CDC/复位同步
-├── constraints/         # Vivado CDC 时序约束模板（config_fifo_cdc.xdc）
+├── constraints/         # Vivado CDC 时序约束模板（config_fifo_cdc.tcl）
 ├── tb/
 │   ├── uvm/             # UVM 1.2 环境、计分板、覆盖率与深度/压测用例
 │   └── sweep/           # 26 组参数矩阵回归 + AXI4-Stream 测试

@@ -1,5 +1,11 @@
 # Config_ip_fifo
 
+**Integration contract.** Keep `RESET_SYNC_EN=1` unless external bridges assert reset to both domains together and release it synchronously in each. With bypass enabled, a one-sided reset invalidates the FIFO; never resume the old queue. Gate traffic through reset. In FWFT mode a stalled reader can hold two prefetched words while the writer fills the newly freed RAM slots: `full` and `wr_data_count` describe write-side storage, whereas `rd_data_count` includes prefetched read words (domain updates are delayed across CDC). AXI `DATA_WIDTH` must contain whole bytes and `USER_WIDTH` must be positive.
+
+Apply `constraints/config_fifo_cdc.tcl` only to asynchronous instances after defining both clocks. Expect a nonzero bit count for **each** direction; inspect routed exception coverage and avoid overriding these paths with clock groups or false paths.
+
+Migration: remove the old `.xdc` from the constraint set. After synthesis, use `source` on the Tcl file (not `read_xdc`); in a larger design select the FIFO with `current_instance` first, then return to top level with `current_instance` after sourcing. Repeat for each async instance.
+
 [English](README.md) | [中文文档](README_CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -16,7 +22,7 @@ Configurable synchronous/asynchronous FIFO IP written in Verilog-2001, with a UV
 - Standard (1-cycle read) and zero-bubble FWFT (0-cycle read) modes (`FWFT_MODE = 0 | 1`)
 - Symmetric and asymmetric port widths (`1:1`, `1:2`, `2:1`, `1:4`, `4:1`, `1:8`, `8:1`), configurable MSB/LSB packing
 - Flags & safety: `full`, `almost_full`, `prog_full`, `wr_ack`, `overflow`, `empty`, `almost_empty`, `prog_empty`, `valid`, `underflow`, cycle-aligned `wr_data_count`/`rd_data_count`, reset synchronizer with `wr_rst_busy`/`rd_rst_busy` [2]
-- AXI4-Stream wrapper (`config_fifo_axis.v`) and scoped Vivado CDC XDC (`set_max_delay -datapath_only`)
+- AXI4-Stream wrapper (`config_fifo_axis.v`) and scoped Vivado CDC Tcl (`set_max_delay -datapath_only`)
 
 Architecture details and legacy-code fixes are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -25,7 +31,7 @@ Architecture details and legacy-code fixes are documented in [docs/ARCHITECTURE.
 ```text
 Config_ip_fifo/
 ├── rtl/                 # config_fifo, config_fifo_axis, pointers, SDP RAM, FWFT, CDC/reset sync
-├── constraints/         # Scoped Vivado CDC timing constraints (config_fifo_cdc.xdc)
+├── constraints/         # Scoped Vivado CDC Tcl timing constraints (config_fifo_cdc.tcl)
 ├── tb/
 │   ├── uvm/             # UVM 1.2 env, golden scoreboard, coverage, depth & stress tests
 │   └── sweep/           # 26-config parameter sweep + AXI4-Stream test

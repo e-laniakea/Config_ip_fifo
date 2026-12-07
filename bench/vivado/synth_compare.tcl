@@ -11,7 +11,7 @@
 set script_dir [file dirname [file normalize [info script]]]
 set repo_root  [file normalize [file join $script_dir ".." ".."]]
 set rtl_dir    [file join $repo_root "rtl"]
-set cdc_xdc    [file join $repo_root "constraints" "config_fifo_cdc.xdc"]
+set cdc_tcl    [file join $repo_root "constraints" "config_fifo_cdc.tcl"]
 set rpt_dir    [file join $repo_root "build" "synth_reports"]
 set xproj_dir  [file join $repo_root "build" "vivado_synth"]
 
@@ -66,7 +66,7 @@ foreach cfg $our_configs {
     create_clock -name wclk -period 10.000 [get_ports wclk]
     if {$is_async != 0} {
         create_clock -name rclk -period 10.000 [get_ports rclk]
-        source $cdc_xdc
+        source $cdc_tcl
     }
 
     report_utilization -file [file join $rpt_dir "ours_${name}_util.rpt"]

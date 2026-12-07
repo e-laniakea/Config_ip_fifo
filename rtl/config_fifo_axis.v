@@ -41,6 +41,12 @@ module config_fifo_axis #(
     output wire [$clog2(DEPTH+1)-1:0]    rd_data_count
 );
     localparam integer KEEP_W = DATA_WIDTH / 8;
+    // synthesis translate_off
+    initial begin
+        if (DATA_WIDTH < 8 || DATA_WIDTH % 8 != 0 || USER_WIDTH < 1)
+            $fatal(1, "config_fifo_axis: DATA_WIDTH must be whole bytes, USER_WIDTH >= 1");
+    end
+    // synthesis translate_on
     localparam integer PAY_W  = DATA_WIDTH + KEEP_W + 1 + USER_WIDTH;
 
     wire [PAY_W-1:0] din_pack  = {s_axis_tuser, s_axis_tlast, s_axis_tkeep, s_axis_tdata};
