@@ -13,7 +13,7 @@ foreach {top wc rc depth width} {config_fifo wclk rclk 64 7 config_fifo_axis s_a
     if {$depth == 64 && ![llength $lutram_mem]} {error "missing LUTRAM leaf cells"}
     current_instance
     foreach {a b} [list $wc $rc $rc $wc] {
-        set paths [get_timing_paths -from [get_clocks $a] -to [get_clocks $b] -max_paths $width]
+        set paths [get_timing_paths -from [get_clocks $a] -to [get_clocks $b] -max_paths [expr {$width + 10}]]
         if {[llength $paths] != $width} {error "expected $width constrained $a->$b paths"}
         foreach path $paths {
             if {[get_property REQUIREMENT $path] != 7.0} {error "unexpected Gray path requirement"}
