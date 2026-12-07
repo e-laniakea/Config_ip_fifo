@@ -1,5 +1,7 @@
 # Config_ip_fifo
 
+集成回归：`vivado -mode batch -source bench/vivado/check_cdc.tcl` 检查独立及嵌套实例中的 Gray 指针路径与 LUTRAM 端点。AXI 位宽检查仅在仿真阶段执行，综合前应校验 IP 参数。
+
 **集成约定。** 建议保留 `RESET_SYNC_EN=1`；若旁路，外部必须同时复位两域、在各自时钟域同步释放，并在复位期间阻止交易。单侧复位后旧队列失效。FWFT 模式下，下游停读时可预取两字，写侧可补满释放的 RAM 空间；`full` 和 `wr_data_count` 对应写侧存储，`rd_data_count` 包含预取读字，两域间还存在同步延迟。AXI `DATA_WIDTH` 必须为整字节，`USER_WIDTH` 必须大于零。
 
 仅对异步实例、在定义两侧时钟后加载 `constraints/config_fifo_cdc.tcl`。检查两个方向均报告非零位数，并在布线后检查例外覆盖；不要用时钟组或假路径覆盖这些路径。

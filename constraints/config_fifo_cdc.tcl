@@ -24,7 +24,8 @@ if {[llength $wclk_obj] != 1 || [llength $rclk_obj] != 1} {
             error "config_fifo CDC $dir: missing or incomplete synchronizer endpoints"
         }
         foreach dst $stage0 {
-            set src [all_fanin -flat -startpoints_only -only_cells -to [get_pins $dst/D]]
+            set dpin [get_pins -of_objects $dst -filter {REF_PIN_NAME == D}]
+            set src [all_fanin -flat -startpoints_only -only_cells -to $dpin]
             if {[llength $src] != 1 || ![get_property IS_SEQUENTIAL $src]} {
                 error "config_fifo CDC $dir: expected one registered source for $dst"
             }
@@ -34,10 +35,13 @@ if {[llength $wclk_obj] != 1 || [llength $rclk_obj] != 1} {
     }
 
     # Distributed LUT-RAM async write->read array crossing (protected by Gray-pointer protocol)
-    set lutram_mem   [get_cells -quiet -hier -filter {NAME =~ "*u_mem/*G_LUTRAM.mem_reg*"}]
+    set lutram_mem   [get_cells -quiet -hier -filter {NAME =~ "*u_mem/*G_LUTRAM.mem_reg*" && IS_PRIMITIVE && PRIMITIVE_LEVEL != MACRO}]
     set lutram_rdata [get_cells -quiet -hier -filter {NAME =~ "*u_mem/*G_LUTRAM.rdata_q_reg*"}]
     if {[llength $lutram_mem] > 0 && [llength $lutram_rdata] > 0} {
         set_false_path -from $lutram_mem -to $lutram_rdata
+        puts "config_fifo CDC LUTRAM: [llength $lutram_mem] leaf cells to [llength $lutram_rdata] read registers"
+    } elseif {[llength $lutram_mem] || [llength $lutram_rdata]} {
+        error "config_fifo CDC LUTRAM: incomplete match ([llength $lutram_mem] memory, [llength $lutram_rdata] read registers)"
     }
 
     # Asynchronous reset pins into reset synchronizer

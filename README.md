@@ -1,5 +1,7 @@
 # Config_ip_fifo
 
+Vivado integration regression: `vivado -mode batch -source bench/vivado/check_cdc.tcl` checks standalone and nested Gray-pointer paths and LUTRAM endpoints. The AXI width guard is simulation-only; validate IP parameters before synthesis.
+
 **Integration contract.** Keep `RESET_SYNC_EN=1` unless external bridges assert reset to both domains together and release it synchronously in each. With bypass enabled, a one-sided reset invalidates the FIFO; never resume the old queue. Gate traffic through reset. In FWFT mode a stalled reader can hold two prefetched words while the writer fills the newly freed RAM slots: `full` and `wr_data_count` describe write-side storage, whereas `rd_data_count` includes prefetched read words (domain updates are delayed across CDC). AXI `DATA_WIDTH` must contain whole bytes and `USER_WIDTH` must be positive.
 
 Apply `constraints/config_fifo_cdc.tcl` only to asynchronous instances after defining both clocks. Expect a nonzero bit count for **each** direction; inspect routed exception coverage and avoid overriding these paths with clock groups or false paths.
