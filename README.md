@@ -1,13 +1,5 @@
 # Config_ip_fifo
 
-Vivado integration regression: `vivado -mode batch -source bench/vivado/check_cdc.tcl` checks standalone and nested Gray-pointer paths and LUTRAM endpoints. The AXI width guard is simulation-only; validate IP parameters before synthesis.
-
-**Integration contract.** Keep `RESET_SYNC_EN=1` unless external bridges assert reset to both domains together and release it synchronously in each. With bypass enabled, a one-sided reset invalidates the FIFO; never resume the old queue. Gate traffic through reset. In FWFT mode a stalled reader can hold two prefetched words while the writer fills the newly freed RAM slots: `full` and `wr_data_count` describe write-side storage, whereas `rd_data_count` includes prefetched read words (domain updates are delayed across CDC). AXI `DATA_WIDTH` must contain whole bytes and `USER_WIDTH` must be positive.
-
-Apply `constraints/config_fifo_cdc.tcl` only to asynchronous instances after defining both clocks. Expect a nonzero bit count for **each** direction; inspect routed exception coverage and avoid overriding these paths with clock groups or false paths.
-
-Migration: remove the old `.xdc` from the constraint set. After synthesis, use `source` on the Tcl file (not `read_xdc`); in a larger design select the FIFO with `current_instance` first, then return to top level with `current_instance` after sourcing. Repeat for each async instance.
-
 [English](README.md) | [中文文档](README_CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -15,35 +7,31 @@ Migration: remove the old `.xdc` from the constraint set. After synthesis, use `
 [![UVM 1.2](https://img.shields.io/badge/UVM%201.2-17%2F17%20Pass%20(100%25%20Cov)-16A34A.svg)](#verification)
 [![Artix-7](https://img.shields.io/badge/Vivado-Artix--7%20Synthesized-EA580C.svg)](#benchmark-vs-xilinx-fifo-generator-v132)
 
-Configurable synchronous/asynchronous FIFO IP written in Verilog-2001, with a UVM 1.2 testbench and Vivado Artix-7 benchmarks against Xilinx `fifo_generator` v13.2.
+Configurable synchronous and asynchronous FIFO IP written in pure Verilog-2001, complete with an AXI4-Stream wrapper, UVM 1.2 testbench, Vivado CDC constraint scripts, and Artix-7 benchmarks against Xilinx `fifo_generator` v13.2.
 
 ## Features
 
-- Dual-clock async (Gray-code Style #2 [1]) or single-clock sync (`FIFO_ASYNC = 0 | 1`)
-- Inferred Block RAM (`RAMB18E1`/`RAMB36E1`) or Distributed LUT-RAM (`MEM_TYPE = "AUTO" | "BRAM" | "LUTRAM"`)
+- Dual-clock async (Gray-code Style #2 [1]) or single-clock sync operation (`FIFO_ASYNC = 0 | 1`)
+- Portable RAM inference for Block RAM (`RAMB18E1`/`RAMB36E1`) or Distributed LUT-RAM (`MEM_TYPE = "AUTO" | "BRAM" | "LUTRAM"`)
 - Standard (1-cycle read) and zero-bubble FWFT (0-cycle read) modes (`FWFT_MODE = 0 | 1`)
-- Symmetric and asymmetric port widths (`1:1`, `1:2`, `2:1`, `1:4`, `4:1`, `1:8`, `8:1`), configurable MSB/LSB packing
-- Flags & safety: `full`, `almost_full`, `prog_full`, `wr_ack`, `overflow`, `empty`, `almost_empty`, `prog_empty`, `valid`, `underflow`, cycle-aligned `wr_data_count`/`rd_data_count`, reset synchronizer with `wr_rst_busy`/`rd_rst_busy` [2]
-- AXI4-Stream wrapper (`config_fifo_axis.v`) and scoped Vivado CDC Tcl (`set_max_delay -datapath_only`)
+- Symmetric and asymmetric port widths (`1:1`, `1:2`, `2:1`, `1:4`, `4:1`, `1:8`, `8:1`), with selectable MSB/LSB lane order
+- Full status/safety suite: `full`, `almost_full`, `prog_full`, `wr_ack`, `overflow`, `empty`, `almost_empty`, `prog_empty`, `valid`, `underflow`, cycle-aligned `wr_data_count`/`rd_data_count`, and reset synchronizer with `wr_rst_busy`/`rd_rst_busy` [2]
+- Ready-to-use AXI4-Stream wrapper (`config_fifo_axis.v`) and scoped Vivado CDC Tcl (`set_max_delay -datapath_only`)
 
-Architecture details and legacy-code fixes are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture details and design notes.
 
-## Directory Structure
+## Quick Start
 
-```text
-Config_ip_fifo/
-├── rtl/                 # config_fifo, config_fifo_axis, pointers, SDP RAM, FWFT, CDC/reset sync
-├── constraints/         # Scoped Vivado CDC Tcl timing constraints (config_fifo_cdc.tcl)
-├── tb/
-│   ├── uvm/             # UVM 1.2 env, golden scoreboard, coverage, depth & stress tests
-│   └── sweep/           # 26-config parameter sweep + AXI4-Stream test
-├── bench/               # Vivado XSim & Artix-7 OOC synthesis scripts + Python plotter
-├── scripts/             # PowerShell runners (run_uvm.ps1, run_sweep.ps1, run_benchmark.ps1)
-├── results/             # Raw CSV metrics and sweep pass log
-└── docs/                # Architecture notes (EN/CN) and comparison figures
+Requires ModelSim SE-64, Vivado 2022.2, Icarus Verilog, and Python 3 (`numpy`, `matplotlib`) on Windows PowerShell:
+
+```powershell
+.\scripts\run_uvm.ps1 -TestName ALL                          # 17 UVM 1.2 tests
+.\scripts\run_sweep.ps1                                      # 27-config sweep + AXI4-Stream test
+vivado -mode batch -source bench\vivado\check_cdc.tcl        # Standalone & nested Vivado CDC check
+.\scripts\run_benchmark.ps1                                  # Xilinx XSim + Artix-7 OOC synth + charts
 ```
 
-## Parameters
+## Parameters & Instantiation
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -57,8 +45,6 @@ Config_ip_fifo/
 | `MEM_TYPE` | `"AUTO"` | `"AUTO"` (BRAM if bits `≥ BRAM_THRESHOLD_BITS`), `"BRAM"`, or `"LUTRAM"` |
 | `FIRST_WORD_MSB` | `1` | Asymmetric lane order (`1`: MSB-first [4], `0`: LSB-first) |
 | `RESET_SYNC_EN` | `1` | `1`: async-assert / sync-deassert reset bridge + `*_rst_busy` gating |
-
-### Instantiation Example
 
 ```verilog
 config_fifo #(
@@ -86,10 +72,36 @@ config_fifo #(
 );
 ```
 
+## Integration Notes
+
+- **Reset (`RESET_SYNC_EN`)**: Keep the default `RESET_SYNC_EN = 1`. If you turn it off (`0`), external reset bridges must reset both clock domains together, release reset synchronously inside each domain, and block reads/writes during reset—never reset just one side and keep using the old queue.
+- **FWFT Occupancy Counts**: With `FWFT_MODE = 1`, a stalled reader can hold up to 2 prefetched words while the writer refills the freed RAM slots. `full` and `wr_data_count` reflect write-side RAM storage, whereas `rd_data_count` includes the prefetched read words (subject to normal CDC sync delay between domains).
+- **AXI4-Stream Wrapper (`config_fifo_axis`)**: `DATA_WIDTH` must be a positive multiple of 8 (`≥ 8`) and `USER_WIDTH ≥ 1`. Parameter checks execute in simulation only, so validate IP parameters before running synthesis.
+- **Vivado CDC Constraints (`constraints/config_fifo_cdc.tcl`)**: Load with `source` (not `read_xdc`) after synthesis and clock creation, and only on asynchronous instances:
+  - Standalone OOC: `source constraints/config_fifo_cdc.tcl`
+  - Nested inside a wrapper/SoC (e.g., `config_fifo_axis`): `current_instance u_fifo` → `source constraints/config_fifo_cdc.tcl` → `current_instance`
+  - Confirm both `w2r` and `r2w` report nonzero constrained bit counts, and do not override these paths with `set_clock_groups` or blanket `set_false_path`. If upgrading from an older constraint setup, remove any legacy `.xdc` file.
+
+## Directory Structure
+
+```text
+Config_ip_fifo/
+├── rtl/                 # config_fifo, config_fifo_axis, pointers, SDP RAM, FWFT, CDC/reset sync
+├── constraints/         # Scoped Vivado CDC Tcl timing constraints (config_fifo_cdc.tcl)
+├── tb/
+│   ├── uvm/             # UVM 1.2 env, golden scoreboard, coverage, depth & stress tests
+│   └── sweep/           # 26-config parameter sweep + AXI4-Stream test
+├── bench/               # Vivado XSim, check_cdc.tcl, Artix-7 OOC synth scripts + Python plotter
+├── scripts/             # PowerShell runners (run_uvm.ps1, run_sweep.ps1, run_benchmark.ps1)
+├── results/             # Raw CSV metrics and sweep pass log
+└── docs/                # Architecture notes (EN/CN) and comparison figures
+```
+
 ## Verification
 
 - **UVM 1.2 (ModelSim SE-64 10.5)**: `17/17` tests pass, `0` assertion errors, `100.00%` functional coverage on `fifo_stress_flags_test` (full/empty/almost/prog flags, overflow/underflow, 4× wrap-around, mid-flight reset recovery), covering all depth cases in [3], asymmetric `32↔256`, and sync mode.
 - **Parameter Sweep**: `27/27` pass (`26` `config_fifo` combinations across async/sync, Standard/FWFT, BRAM/LUTRAM, ratios `1:1..1:8`/`8:1`, `SYNC_STAGES = 2|3`, `MSB = 1|0`, plus `config_fifo_axis` under random stalls/backpressure). Log: [results/sweep_summary.txt](results/sweep_summary.txt).
+- **Vivado CDC Check**: `vivado -mode batch -source bench/vivado/check_cdc.tcl` verifies exact Gray-pointer path constraints and LUTRAM leaf `set_false_path` coverage on both standalone (`config_fifo`) and nested (`config_fifo_axis`) designs.
 
 ## Benchmark vs. Xilinx FIFO Generator v13.2
 
@@ -135,16 +147,6 @@ Matched flags enabled on both cores (`almost_*`, `prog_*`, `data_count`, `valid`
 - **Memory**: Exact BRAM (`1` / `8` `RAMB18E1`) and LUT-RAM (`44`) match across all 5 configs with pure portable RTL.
 - **Logic**: Symmetric async BRAM uses 37% fewer LUTs / 48% fewer FFs in Standard mode and 10% fewer LUTs / 33% fewer FFs in FWFT mode.
 - **Trade-off**: Computing exact cycle-aligned counts/flags in 1 cycle caps post-synth Fmax at `164–195 MHz` (and adds 256-bit FWFT skid muxes in Config D), whereas Xilinx pipelines `gray2bin` and absorbs an output stage into hard BRAM `DOA_REG` (`295–337 MHz`, at +1–2 cycles higher latency and vendor lock-in).
-
-## Quick Start
-
-Requires ModelSim SE-64, Vivado 2022.2, and Python 3 (`numpy`, `matplotlib`) on Windows PowerShell:
-
-```powershell
-.\scripts\run_uvm.ps1 -TestName ALL   # 17 UVM 1.2 tests
-.\scripts\run_sweep.ps1               # 27-config sweep + AXI4-Stream test
-.\scripts\run_benchmark.ps1           # Xilinx XSim + Artix-7 OOC synth + charts
-```
 
 ## References
 

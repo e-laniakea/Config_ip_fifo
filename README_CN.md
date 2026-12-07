@@ -1,13 +1,5 @@
 # Config_ip_fifo
 
-集成回归：`vivado -mode batch -source bench/vivado/check_cdc.tcl` 检查独立及嵌套实例中的 Gray 指针路径与 LUTRAM 端点。AXI 位宽检查仅在仿真阶段执行，综合前应校验 IP 参数。
-
-**集成约定。** 建议保留 `RESET_SYNC_EN=1`；若旁路，外部必须同时复位两域、在各自时钟域同步释放，并在复位期间阻止交易。单侧复位后旧队列失效。FWFT 模式下，下游停读时可预取两字，写侧可补满释放的 RAM 空间；`full` 和 `wr_data_count` 对应写侧存储，`rd_data_count` 包含预取读字，两域间还存在同步延迟。AXI `DATA_WIDTH` 必须为整字节，`USER_WIDTH` 必须大于零。
-
-仅对异步实例、在定义两侧时钟后加载 `constraints/config_fifo_cdc.tcl`。检查两个方向均报告非零位数，并在布线后检查例外覆盖；不要用时钟组或假路径覆盖这些路径。
-
-旧工程升级：从约束集中移除原 `.xdc`。综合后用 `source` 执行 Tcl 文件，不要用 `read_xdc`；在系统工程中，先用 `current_instance` 选中目标 FIFO，执行后再用不带参数的 `current_instance` 返回顶层，对各异步实例分别执行。
-
 [English](README.md) | [中文文档](README_CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -15,35 +7,31 @@
 [![UVM 1.2](https://img.shields.io/badge/UVM%201.2-17%2F17%20Pass%20(100%25%20Cov)-16A34A.svg)](#功能验证)
 [![Artix-7](https://img.shields.io/badge/Vivado-Artix--7%20Synthesized-EA580C.svg)](#与-xilinx-fifo-generator-v132-对比)
 
-纯 Verilog-2001 实现的可配置同步/异步 FIFO IP，包含 UVM 1.2 验证平台以及在 Vivado 2022.2 Artix-7 上与 Xilinx `fifo_generator` v13.2 的仿真和综合对比。
+纯 Verilog-2001 编写的可配置同步/异步 FIFO IP，自带 AXI4-Stream 封装、Vivado 分域 CDC 约束脚本、UVM 1.2 验证平台，以及在 Artix-7 上与 Xilinx `fifo_generator` v13.2 的仿真和综合对比。
 
-## 特性
+## 主要特性
 
-- 支持异步双时钟（格雷码 Style #2 [1]）与单时钟同步模式（`FIFO_ASYNC = 0 | 1`）
-- 精准推断 FPGA Block RAM（`RAMB18E1`/`RAMB36E1`）或分布式 LUT-RAM（`MEM_TYPE = "AUTO" | "BRAM" | "LUTRAM"`）
-- 支持 Standard（1 拍读）与零气泡 FWFT（0 拍读）模式（`FWFT_MODE = 0 | 1`）
-- 支持对称与非对称位宽转换（`1:1`、`1:2`、`2:1`、`1:4`、`4:1`、`1:8`、`8:1`），可选 MSB/LSB 拼包顺序
-- 完整状态与安全信号：`full`、`almost_full`、`prog_full`、`wr_ack`、`overflow`、`empty`、`almost_empty`、`prog_empty`、`valid`、`underflow`、同拍对齐 `wr_data_count`/`rd_data_count`，以及带 `wr_rst_busy`/`rd_rst_busy` 门控的复位同步桥 [2]
-- 提供 AXI4-Stream 封装（`config_fifo_axis.v`）与 Vivado 分域 CDC 约束（`set_max_delay -datapath_only`）
+- 支持异步双时钟（格雷码 Style #2 [1]）和单时钟同步模式（`FIFO_ASYNC = 0 | 1`）
+- 自动或手动推断 Block RAM（`RAMB18E1`/`RAMB36E1`）和分布式 LUT-RAM（`MEM_TYPE = "AUTO" | "BRAM" | "LUTRAM"`）
+- 支持 Standard（1 拍读）和零气泡 FWFT（0 拍读）两种输出模式（`FWFT_MODE = 0 | 1`）
+- 支持对称与非对称位宽转换（`1:1`、`1:2`、`2:1`、`1:4`、`4:1`、`1:8`、`8:1`），支持 MSB/LSB 拼包顺序切换
+- 完整的状态与安全信号：`full`、`almost_full`、`prog_full`、`wr_ack`、`overflow`、`empty`、`almost_empty`、`prog_empty`、`valid`、`underflow`、同拍对齐的 `wr_data_count`/`rd_data_count`，以及带 `wr_rst_busy`/`rd_rst_busy` 门控的复位同步桥 [2]
+- 自带 AXI4-Stream 封装（`config_fifo_axis.v`）和 Vivado CDC 约束脚本（`set_max_delay -datapath_only`）
 
-模块架构与旧版代码缺陷修复记录见 [docs/ARCHITECTURE_CN.md](docs/ARCHITECTURE_CN.md)。
+模块架构细节和边界处理说明见 [docs/ARCHITECTURE_CN.md](docs/ARCHITECTURE_CN.md)。
 
-## 目录结构
+## 快速运行
 
-```text
-Config_ip_fifo/
-├── rtl/                 # config_fifo、config_fifo_axis、指针控制、SDP RAM、FWFT、CDC/复位同步
-├── constraints/         # Vivado CDC 时序约束模板（config_fifo_cdc.tcl）
-├── tb/
-│   ├── uvm/             # UVM 1.2 环境、计分板、覆盖率与深度/压测用例
-│   └── sweep/           # 26 组参数矩阵回归 + AXI4-Stream 测试
-├── bench/               # Xilinx XSim 仿真与 Artix-7 OOC 综合脚本 + 绘图脚本
-├── scripts/             # PowerShell 运行脚本（run_uvm.ps1 / run_sweep.ps1 / run_benchmark.ps1）
-├── results/             # 原始 CSV 数据与回归日志
-└── docs/                # 中英文架构文档与对比图
+环境要求：Windows PowerShell + ModelSim SE-64 + Vivado 2022.2 + Python 3（`numpy`、`matplotlib`）。
+
+```powershell
+.\scripts\run_uvm.ps1 -TestName ALL                          # 运行 17 个 UVM 1.2 用例
+.\scripts\run_sweep.ps1                                      # 运行 27 组参数扫描 + AXI4-Stream 回归
+vivado -mode batch -source bench\vivado\check_cdc.tcl        # 检查独立及嵌套实例的 Vivado CDC 约束
+.\scripts\run_benchmark.ps1                                  # 运行 Xilinx XSim 仿真 + Artix-7 综合并重绘图
 ```
 
-## 参数说明
+## 参数与例化
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
@@ -57,8 +45,6 @@ Config_ip_fifo/
 | `MEM_TYPE` | `"AUTO"` | `"AUTO"`（总容量 `≥ BRAM_THRESHOLD_BITS` 选 BRAM）、`"BRAM"` 或 `"LUTRAM"` |
 | `FIRST_WORD_MSB` | `1` | 非对称打包顺序（`1`：高位优先 [4]，`0`：低位优先） |
 | `RESET_SYNC_EN` | `1` | `1`：异步断言/同步释放复位桥 + `*_rst_busy` 保护 |
-
-### 例化示例
 
 ```verilog
 config_fifo #(
@@ -86,10 +72,36 @@ config_fifo #(
 );
 ```
 
+## 集成注意事项
+
+- **复位开关（`RESET_SYNC_EN`）**：建议保持默认值 `1`。如果改成 `0` 关掉内部复位同步，外部逻辑必须同时拉低两个时钟域的复位、各自在本地时钟域同步释放，并且在复位期间停掉所有读写；不要只复位一侧就接着读写原来的队列。
+- **FWFT 模式的读写计数**：开启 `FWFT_MODE = 1` 时，下游就算停着不读，预取适配器里也能先缓存 2 个字，同时写侧可以把腾出来的 RAM 空位继续写满。因此 `full` 和 `wr_data_count` 反映的是写侧 RAM 里的占用，而 `rd_data_count` 会把预取缓存里的字也算进去（跨时钟域计数本身还有同步延迟）。
+- **AXI4-Stream 封装（`config_fifo_axis`）**：`DATA_WIDTH` 必须是 8 的整数倍（`≥ 8`），`USER_WIDTH ≥ 1`。由于位宽合法性检查只写在仿真初始化块里，综合前务必先核对例化参数。
+- **Vivado CDC 约束（`constraints/config_fifo_cdc.tcl`）**：只在异步 FIFO 实例、且两侧时钟定义好之后，用 `source` 执行该 Tcl 脚本（不要直接用 `read_xdc`）：
+  - 独立 OOC 综合：`source constraints/config_fifo_cdc.tcl`
+  - 挂在上层模块里（比如 `config_fifo_axis`）：先 `current_instance u_fifo` → `source constraints/config_fifo_cdc.tcl` → 最后用不带参数的 `current_instance` 切回顶层；有多个异步例化就分别执行一次。
+  - 加载时确认 `w2r` 和 `r2w` 两个方向都打印出了非零位数，并确保后续约束不要用 `set_clock_groups` 或大范围 `set_false_path` 覆盖它们。如果从旧工程升级，记得删掉原来的 `.xdc` 文件。
+
+## 目录结构
+
+```text
+Config_ip_fifo/
+├── rtl/                 # config_fifo、config_fifo_axis、指针控制、SDP RAM、FWFT、CDC/复位同步
+├── constraints/         # Vivado CDC 时序约束脚本（config_fifo_cdc.tcl）
+├── tb/
+│   ├── uvm/             # UVM 1.2 环境、计分板、覆盖率与深度/压测用例
+│   └── sweep/           # 26 组参数矩阵回归 + AXI4-Stream 测试
+├── bench/               # Xilinx XSim、check_cdc.tcl、Artix-7 OOC 综合脚本 + 绘图脚本
+├── scripts/             # PowerShell 运行脚本（run_uvm.ps1 / run_sweep.ps1 / run_benchmark.ps1）
+├── results/             # 原始 CSV 数据与回归日志
+└── docs/                # 中英文架构文档与对比图
+```
+
 ## 功能验证
 
 - **UVM 1.2（ModelSim SE-64 10.5）**：`17/17` 用例通过，0 断言报错。`fifo_stress_flags_test` 功能覆盖率 `100.00%`（覆盖满空/几乎满空/可编程阈值、溢出/下溢、4 倍回绕及中途复位恢复），同时覆盖文献 [3] 全部深度用例、`32↔256` 非对称位宽与同步模式。
 - **参数矩阵回归**：`27/27` 通过（26 组 `config_fifo` 参数组合覆盖异步/同步、Standard/FWFT、BRAM/LUTRAM、比例 `1:1..1:8`/`8:1`、`SYNC_STAGES = 2|3`、`MSB = 1|0`，加 `config_fifo_axis` 随机气泡反压测试）。日志见 [results/sweep_summary.txt](results/sweep_summary.txt)。
+- **Vivado CDC 约束校验**：运行 `vivado -mode batch -source bench/vivado/check_cdc.tcl`，验证独立和嵌套实例中两个方向都精确约束到 Gray 指针路径且无漏网跨时钟路径。
 
 ## 与 Xilinx FIFO Generator v13.2 对比
 
@@ -135,16 +147,6 @@ config_fifo #(
 - **存储资源**：5 组配置的 BRAM（`1` / `8` 个 `RAMB18E1`）和 LUT-RAM（`44`）占用与 Xilinx 官方 IP 完全一致，且纯 RTL 不绑定器件原语。
 - **逻辑资源**：对称异步 BRAM 场景下，Standard 模式少用 37% LUT / 48% FF，FWFT 模式少用 10% LUT / 33% FF。
 - **取舍**：`Config_ip_fifo` 单拍计算同拍对齐的计数与标志，综合后估算主频 `164–195 MHz`（配置 D 因 256-bit FWFT 滑槽多出选择逻辑）；Xilinx 通过对 `gray2bin` 打拍并将输出寄存吸收进 BRAM 硬 `DOA_REG`，实现 `295–337 MHz`，代价是首字多 1~2 拍延迟且依赖 Xilinx 原语。
-
-## 快速运行
-
-环境：Windows PowerShell + ModelSim SE-64 + Vivado 2022.2 + Python 3（`numpy`、`matplotlib`）。
-
-```powershell
-.\scripts\run_uvm.ps1 -TestName ALL   # 运行 17 个 UVM 1.2 用例
-.\scripts\run_sweep.ps1               # 运行 27 组配置矩阵 + AXI4-Stream 回归
-.\scripts\run_benchmark.ps1           # 运行 Xilinx XSim 仿真 + Artix-7 综合并重绘图
-```
 
 ## 参考资料
 
