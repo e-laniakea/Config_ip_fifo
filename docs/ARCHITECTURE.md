@@ -2,15 +2,15 @@
 
 [English](ARCHITECTURE.md) | [中文架构说明](ARCHITECTURE_CN.md)
 
-## 1. Legacy Codebase Audit Against Cummings `cdc.pdf`
+## 1. Legacy Codebase Audit
 
-Before designing `Config_ip_fifo`, four legacy FIFO implementations were audited directly against Clifford E. Cummings' *Simulation and Synthesis Techniques for Asynchronous FIFO Design* (SNUG 2002 Rev 1.2) and *Clock Domain Crossing (CDC) Design & Verification Techniques* (`cdc.pdf`):
+Before designing `Config_ip_fifo`, four legacy FIFO variants were audited against Cummings' async FIFO & CDC guidelines [1][2]:
 
 | Legacy Variant | Architecture Style | Critical Defects & Missing Features Found | Resolution in `Config_ip_fifo` |
 |---|---|---|---|
 | `asyn_fifo/` (Mar 2025) | Cummings Style #1 (Gray-only counter) | 1. **`fifomem` missing `wfull` write guard**: `wclken` tied directly to `winc`, allowing writes to corrupt unread data when full (SNUG 2002 Rev 1.2 Sec. 12.2 bug).<br>2. **Incomplete sensitivity list in `wptr_full.v`**: `always @(wptr or winc)` omits `wfull` (the exact Mario da Costa errata fixed in Rev 1.2).<br>3. **Unpropagated top-level parameters**: `fifo.v` omits `#(DSIZE, ASIZE)` when instantiating submodules.<br>4. **Long Gray → Bin → +1 → Gray critical path**. | Upgraded to Cummings Style #2 dual binary+Gray pointers (`fifo_wptr_ctrl.v`, `fifo_rptr_ctrl.v`), gated `wr_accept = wr_en & ~full_reg & ~wr_rst_busy`, and unified top-level parameterization. |
 | `asyn_fifo_20260730/` | Cummings Style #2 (Symmetric) | Fixed `wfull` guard and parameter passing, but lacks `ASYNC_REG` placement attributes, reset synchronizers, Block RAM inference (uses combinational `assign rdata = mem[raddr]`), `data_count`, programmable/almost flags, overflow/underflow indicators, and FWFT/Standard mode selection. | Added `fifo_cdc_sync.v` with `ASYNC_REG`/`SHREG_EXTRACT`, `fifo_rst_sync.v` with `rst_busy`, synchronous `fifo_mem.v`, full flag suite, and selectable `FWFT_MODE`. |
-| `asyn_fifo_20260802/` | Asymmetric Style #2 (`32 → 256`) | 1. **No Block RAM inference**: combinational read (`assign group_rdata[...] = MEM[raddr]`) prevents `RAMB18E1`/`RAMB36E1` inference, forcing a 64 Kbit (`2048×32`) buffer into Distributed LUT-RAM/FFs.<br>2. **1-cycle data-count skew**: `fifo_data_count.v` computes counts from current `wbin`/`rbin` while `wfull`/`rempty` register from `wbinnext`/`rbinnext`, causing `wr_data_count`/`rd_data_count` to lag status flags by 1 cycle; also uses `* WRITE_RATIO` instead of bit shifts.<br>3. **Missing `ASYNC_REG` & `SHREG_EXTRACT = "NO"`**: Vivado can scatter synchronizer FFs or pack them into SRL shift registers, degrading MTBF.<br>4. **No reset synchronization or `rst_busy` gating** (`cdc.pdf` Sec. 5.5).<br>5. **Hardcoded async-read FWFT only**: `rd_data_vld = ~rempty_next`, no Standard mode, and combinational read exposes empty-slot write glitches to `rclk`.<br>6. **Missing production flags**: no `almost_full/empty`, `prog_full/empty`, `wr_ack`, `overflow/underflow`, `SYNC_STAGES`, sync mode, or AXI4-Stream wrapper. | Rebuilt `fifo_mem.v` with registered `rclk` reads (true `RAMB18E1`/`RAMB36E1` inference + `LUTRAM` option), computed `wr_data_count`/`rd_data_count` from `wbinnext`/`rbinnext` via exact bit-shifts, added `fifo_fwft_adapter.v` for zero-bubble BRAM FWFT, added reset synchronizers, full flags, and `config_fifo_axis.v`. |
+| `asyn_fifo_20260802/` | Asymmetric Style #2 (`32 → 256`) | 1. **No Block RAM inference**: combinational read (`assign group_rdata[...] = MEM[raddr]`) prevents `RAMB18E1`/`RAMB36E1` inference, forcing a 64 Kbit (`2048×32`) buffer into Distributed LUT-RAM/FFs.<br>2. **1-cycle data-count skew**: `fifo_data_count.v` computes counts from current `wbin`/`rbin` while `wfull`/`rempty` register from `wbinnext`/`rbinnext`, causing `wr_data_count`/`rd_data_count` to lag status flags by 1 cycle; also uses `* WRITE_RATIO` instead of bit shifts.<br>3. **Missing `ASYNC_REG` & `SHREG_EXTRACT = "NO"`**: Vivado can scatter synchronizer FFs or pack them into SRL shift registers, degrading MTBF.<br>4. **No reset synchronization or `rst_busy` gating** ([2] Sec. 5.5).<br>5. **Hardcoded async-read FWFT only**: `rd_data_vld = ~rempty_next`, no Standard mode, and combinational read exposes empty-slot write glitches to `rclk`.<br>6. **Missing production flags**: no `almost_full/empty`, `prog_full/empty`, `wr_ack`, `overflow/underflow`, `SYNC_STAGES`, sync mode, or AXI4-Stream wrapper. | Rebuilt `fifo_mem.v` with registered `rclk` reads (true `RAMB18E1`/`RAMB36E1` inference + `LUTRAM` option), computed `wr_data_count`/`rd_data_count` from `wbinnext`/`rbinnext` via exact bit-shifts, added `fifo_fwft_adapter.v` for zero-bubble BRAM FWFT, added reset synchronizers, full flags, and `config_fifo_axis.v`. |
 | `sync_fifo/sync_fifo.v` (Sep 2026) | Single-clock synchronous | 1. **Incompatible port interface** compared to async FIFO.<br>2. **Blocks BRAM inference**: RAM write block checks `if (!i_rst && write_accept)` inside the memory array process and applies an async reset to `o_data`, preventing Vivado from absorbing output registers into `RAMB18E1`/`RAMB36E1`. | Unified into `config_fifo.v` via `FIFO_ASYNC = 0`, sharing identical ports, flags, BRAM/LUTRAM memory, and FWFT/Standard behavior with zero CDC overhead. |
 
 ---
@@ -56,7 +56,7 @@ Before designing `Config_ip_fifo`, four legacy FIFO implementations were audited
 - Decorated with `(* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)` so Vivado places all synchronizer stages in the same slice with minimal routing delay and never collapses them into `SRL16E`/`SRL32E` shift registers.
 
 ### 2.3 Async-Assert / Sync-Deassert Reset Bridge (`fifo_rst_sync.v`)
-- Implements the Cummings & Mills reset synchronizer (`cdc.pdf` Sec. 5.5).
+- Implements the async-assert / sync-deassert reset synchronizer [2] (Sec. 5.5).
 - In `FIFO_ASYNC = 1` mode, `wrst_n & rrst_n` asserts reset asynchronously in both clock domains simultaneously, while each domain releases reset synchronously to its own clock after `SYNC_STAGES` edges.
 - `wr_rst_busy` and `rd_rst_busy` mask `wr_accept`, `rd_accept`, and `valid`, and force `full = 1` / `empty = 1` during reset release so neither side can access half-reset pointers.
 
@@ -80,9 +80,9 @@ Before designing `Config_ip_fifo`, four legacy FIFO implementations were audited
 
 ---
 
-## 3. Real-Hardware CDC Depth Margin Analysis (`fifodepthcalculationmadeeasy2.pdf`)
+## 3. Real-Hardware CDC Depth Margin Analysis
 
-Classic textbook FIFO depth formulas (Putta Satish, *FIFO Depth Calculation Made Easy*) compute the steady-state worst-case accumulation assuming **zero pointer synchronization latency**:
+Textbook FIFO depth formulas [3] compute steady-state worst-case accumulation assuming **zero pointer synchronization latency**:
 
 - Formula: `D_min = B - floor(B × T_wr_eff / T_rd_eff)` (where `B` is the worst-case burst length).
 - Examples: Case 1 (`80 → 50 MHz`, `B = 120`, 0 idle) yields `D_min = 45`; Case 5 (`30 → 50 MHz`, `B = 120`, 0 idle) and Case 7 (`30 → 30 MHz`) yield `D_min = 1`.
@@ -95,3 +95,12 @@ Our UVM 1.2 & Vivado XSim measurements confirm this directly on both `Config_ip_
 - **Case 5 (`30 → 50 MHz`, `D_min = 1`)**: `Config_ip_fifo` peaks at **4 words** (`Xilinx = 6 words`); at `WRITE_DEPTH = 4` the write side stalls due to `T_r2w` delay, whereas `WRITE_DEPTH = 16` achieves 0 stalls (the exact engineering reason Xilinx FIFO Generator sets minimum asynchronous depth to `16`).
 - **Case 1 (`80 → 50 MHz`, `D_min = 45`)**: `Config_ip_fifo` peaks at **50 words** (`Xilinx = 52 words`) — `+5` to `+7` words above textbook `45`, safely fitting in `WRITE_DEPTH = 64`.
 - **Practical Sizing Rule**: Always round up `D_min + ceil((T_w2r + T_r2w) / T_wr_eff)` to the next power of 2 (and at least `16` for dual-clock streaming).
+
+---
+
+## References
+
+1. C. E. Cummings, *"Simulation and Synthesis Techniques for Asynchronous FIFO Design"*, SNUG San Jose, 2002 (Rev 1.2).
+2. C. E. Cummings, *"Clock Domain Crossing (CDC) Design & Verification Techniques Using SystemVerilog"*, SNUG Boston, 2008.
+3. P. Satish, *"FIFO Depth Calculation Made Easy"*, Hardware Design Application Note.
+4. AMD/Xilinx, *FIFO Generator v13.2 LogiCORE IP Product Guide (PG057)*.
