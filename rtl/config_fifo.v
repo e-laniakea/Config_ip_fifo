@@ -101,6 +101,8 @@ module config_fifo #(
             $fatal(1, "config_fifo: PROG_FULL_THRESH (%0d) out of range 1..%0d", PROG_FULL_THRESH, WRITE_DEPTH);
         if (PROG_EMPTY_THRESH < 0 || PROG_EMPTY_THRESH >= READ_DEPTH)
             $fatal(1, "config_fifo: PROG_EMPTY_THRESH (%0d) out of range 0..%0d", PROG_EMPTY_THRESH, READ_DEPTH - 1);
+        if (!(MEM_TYPE == "AUTO" || MEM_TYPE == "BRAM" || MEM_TYPE == "LUTRAM"))
+            $fatal(1, "config_fifo: MEM_TYPE (%0s) must be AUTO, BRAM, or LUTRAM", MEM_TYPE);
     end
     // synthesis translate_on
 
@@ -236,7 +238,7 @@ module config_fifo #(
         .wr_data_count  (wr_data_count)
     );
 
-    assign full = (RESET_SYNC_EN != 0) ? (full_reg | wr_rst_busy_int) : full_reg;
+    assign full = full_reg | wr_rst_busy_int;
 
     fifo_rptr_ctrl #(
         .FIFO_ASYNC        (FIFO_ASYNC),

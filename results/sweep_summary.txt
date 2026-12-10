@@ -24,4 +24,4 @@ PASS async=1 W=256->32 D=16 fwft=1 sync=2 mem=BRAM msb=1 words=48->384
 PASS async=1 W=256->32 D=16 fwft=1 sync=2 mem=BRAM msb=0 words=48->384
 PASS async=0 W=32->256 D=128 fwft=1 sync=2 mem=BRAM msb=1 words=384->48
 PASS async=0 W=256->32 D=16 fwft=1 sync=2 mem=BRAM msb=1 words=48->384
-PASS config_fifo_axis (200 beats with random bubbles & backpressure)
+PASS config_fifo_axis (200 async beats + sync m_axis_aresetn & nosync-reset checks)

@@ -2,8 +2,8 @@
 // =============================================================================
 // Module : config_fifo_axis
 // Purpose: Standard AXI4-Stream CDC / Data FIFO wrapper around config_fifo
-//          (FWFT_MODE = 1 internally for zero-bubble 100% throughput).
-//          Packs {tlast, tuser, tkeep, tdata} cleanly through the FIFO.
+//          (FWFT_MODE = 1 internally for 0-cycle read latency and full
+//          streaming throughput). Packs {tlast, tuser, tkeep, tdata} cleanly.
 // Compatible: Verilog-2001
 // =============================================================================
 module config_fifo_axis #(
@@ -49,12 +49,13 @@ module config_fifo_axis #(
     // synthesis translate_on
     localparam integer PAY_W  = DATA_WIDTH + KEEP_W + 1 + USER_WIDTH;
 
-    wire [PAY_W-1:0] din_pack  = {s_axis_tuser, s_axis_tlast, s_axis_tkeep, s_axis_tdata};
+    wire [PAY_W-1:0] din_pack   = {s_axis_tuser, s_axis_tlast, s_axis_tkeep, s_axis_tdata};
     wire [PAY_W-1:0] dout_pack;
     wire             fifo_full;
     wire             fifo_valid;
-    wire             wr_en = s_axis_tvalid & ~fifo_full;
-    wire             rd_en = fifo_valid & m_axis_tready;
+    wire             wr_en      = s_axis_tvalid & ~fifo_full;
+    wire             rd_en      = fifo_valid & m_axis_tready;
+    wire             wrst_n_eff = (FIFO_ASYNC != 0) ? s_axis_aresetn : (s_axis_aresetn & m_axis_aresetn);
 
     config_fifo #(
         .FIFO_ASYNC        (FIFO_ASYNC),
@@ -69,7 +70,7 @@ module config_fifo_axis #(
         .RESET_SYNC_EN     (1)
     ) u_fifo (
         .wclk          (s_axis_aclk),
-        .wrst_n        (s_axis_aresetn),
+        .wrst_n        (wrst_n_eff),
         .wr_en         (wr_en),
         .din           (din_pack),
         .full          (fifo_full),
