@@ -1,0 +1,81 @@
+`timescale 1ns/1ps
+module replay_tb #(parameter integer IMAGE=1);
+    reg clk=0,rst_n=0,req=0,wr=0;
+    reg [15:0] addr=0;
+    reg [31:0] wdata=0;
+    wire done,error;
+    wire [31:0] rdata;
+    wire [3:0] led;
+    wire [1:0] ce;
+    reg [1:0] cen=0;
+    always #10 clk=~clk;
+    always @(negedge clk) cen<=ce;
+    wire wc=clk & cen[0],rc=clk & cen[1];
+    fx_controller #(IMAGE) dut(clk,rst_n,wc,rc,ce,req,wr,addr,wdata,done,error,rdata,led);
+    integer f,g,h,i,j,count,ncase,slot,status,steps,checked,number,errors=0;
+    integer golden=0;
+    reg [31:0] ref_data;
+    reg [63:0] ts;
+    reg [287:0] ref_resp;
+    reg [6:0] ref_event;
+    reg [255:0] ref_din;
+    reg [47:0] cmd;
+    task transfer(input we,input [15:0] a,input [31:0] d);
+        integer cycles;
+        begin
+            @(negedge clk);
+            req=1; wr=we; addr=a; wdata=d;
+            @(negedge clk);
+            req=0;
+            cycles=0;
+            while (!done && cycles<64) begin
+                @(negedge clk);
+                cycles=cycles+1;
+            end
+            if(done!==1 || error!==0)
+                $fatal(1,"slot %d rejected request %x %x",slot,a,d);
+            if(!we && rdata!==d) begin
+                errors=errors+1;
+                $display("slot %d addr %x expected %x got %x",slot,a,d,rdata);
+            end
+        end
+    endtask
+    always @(posedge clk) if(golden && dut.phase==3) begin
+        status=$fscanf(g,"%d %h %h %h\n",ts,ref_event,ref_din,ref_resp);
+        if(status!=4 || dut.events[6:0]!==ref_event || dut.din!==ref_din)
+            $fatal(1,"slot %d input mismatch step %d t=%d ps",slot,dut.steps,ts);
+        if(dut.events[6] && dut.sample!==ref_resp) begin
+            errors=errors+1;
+            if(errors<12) $display("slot %d step %d t=%d ps expected %072x got %072x",
+                                  slot,dut.steps,ts,ref_resp,dut.sample);
+        end
+    end
+    initial begin
+        repeat(4) @(negedge clk);
+        rst_n=1;
+        f=$fopen("commands.txt","r");
+        g=$fopen("golden.txt","r");
+        if(!f) $fatal(1,"missing commands");
+        golden=g!=0;
+        if($fscanf(f,"%d\n",ncase)!=1) $fatal(1,"no cases");
+        for(i=0;i<ncase;i=i+1) begin
+            if($fscanf(f,"%d %d %d %d\n",slot,count,steps,checked)!=4)
+                $fatal(1,"missing header");
+            transfer(1,0,slot);
+            for(j=0;j<count;j=j+1) begin
+                if($fscanf(f,"%h\n",cmd)!=1) $fatal(1,"missing command");
+                transfer(1,cmd[47:32],cmd[31:0]);
+            end
+            transfer(0,0,slot);
+            transfer(0,4,steps);
+            transfer(0,8,checked);
+            for(j=0;j<9;j=j+1) begin
+                if($fscanf(f,"%h\n",ref_data)!=1) $fatal(1,"missing hash");
+                transfer(0,'h80+j*4,ref_data);
+            end
+            if(errors) $fatal(1,"image %d run %d slot %d errors %d",IMAGE,i,slot,errors);
+            $display("PASS image=%0d run=%0d slot=%0d steps=%0d checked=%0d",IMAGE,i,slot,steps,checked);
+        end
+        $finish;
+    end
+endmodule

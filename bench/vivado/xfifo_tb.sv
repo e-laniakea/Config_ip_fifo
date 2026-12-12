@@ -313,6 +313,10 @@ module xfifo_tb;
 
         wait (done[0] && done[1] && done[2] && done[3] && done[4] && done[5] && done[6] && done[7]);
 
+        for (int i = 0; i < N; i++) begin
+            if (err_cnt[i] !== 0 || wr_words[i] !== rd_words[i] || !wr_words[i])
+                $fatal(1, "XILINX FIFO BENCHMARK FAILED case=%0d errors=%0d", i, err_cnt[i]);
+        end
         fd = $fopen(csv_path, "w");
         if (fd) begin
             $fdisplay(fd, "case_name,core,pdf_min_depth,fifo_depth,peak_live_occ,first_lat_ns,burst_dur_ns,wr_words,rd_words");
@@ -331,7 +335,7 @@ module xfifo_tb;
         if (total_err == 0)
             $display("ALL 8 XILINX FIFO GENERATOR PDF CASES PASSED");
         else
-            $display("XILINX FIFO BENCHMARK FAILED WITH %0d ERRORS", total_err);
+            $fatal(1, "XILINX FIFO BENCHMARK FAILED WITH %0d ERRORS", total_err);
 
         $finish;
     end

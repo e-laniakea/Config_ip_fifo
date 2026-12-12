@@ -1,104 +1,105 @@
-# Config_ip_fifo 架构设计与旧版代码审计
+# Config_ip_fifo 架构与接入说明
 
-[English](ARCHITECTURE.md) | [中文架构说明](ARCHITECTURE_CN.md)
+[English](ARCHITECTURE.md) | [中文架构说明](ARCHITECTURE_CN.md) | [快速上手](../README_CN.md)
 
-## 1. 旧版代码审计
+原生 FIFO 用 `full` 和 `empty` 判断能否读写。AXI4-Stream 用 `TVALID && TREADY` 判断是否完成传输。计数和阈值反映各自时钟域看到的占用量，延迟随配置变化。AXI 封装中，单独复位 S 端会保留已经送到 M 端等待握手的那一拍。
 
-重构 `Config_ip_fifo` 前，对照异步 FIFO 与 CDC 规范 [1][2] 审计了原有 4 套历史代码：
+## 1. 时钟与复位
 
-| 旧版目录 | 原架构风格 | 发现的缺陷与缺失功能 | `Config_ip_fifo` 中的修复方案 |
-|---|---|---|---|
-| `asyn_fifo/`（2025-03） | Cummings Style #1（纯格雷码计数） | 1. **`fifomem` 缺少满状态写保护**：`wclken` 直接连接到 `winc`，FIFO 满时继续写会覆盖未读数据（Cummings Rev 1.2 第 12.2 节重点修复的经典缺陷）。<br>2. **`wptr_full.v` 敏感列表缺失 `wfull`**：`always @(wptr or winc)` 遗漏 `wfull`（即 Rev 1.2 中的 Mario da Costa 勘误）。<br>3. **顶层 `fifo.v` 未传递参数**：例化子模块时未传 `#(DSIZE, ASIZE)`，修改顶层位宽/深度无效。<br>4. **组合关键路径过长**：Style #1 每拍都要经过 `Gray → Bin → +1 → Gray`。 | 升级为 Cummings Style #2 双计数器（Binary + Gray 并行更新，`fifo_wptr_ctrl.v` / `fifo_rptr_ctrl.v`），严格门控 `wr_accept = wr_en & ~full_reg & ~wr_rst_busy`，所有参数自顶向下完整传递。 |
-| `asyn_fifo_20260730/` | Cummings Style #2（对称位宽） | 修复了满写保护与参数传递，但仍缺少 `ASYNC_REG` 综合属性、复位同步器、Block RAM 推断（使用异步读 `assign rdata = mem[raddr]`）、数据量计数、`almost/prog` 标志、溢出/下溢检测以及 Standard/FWFT 模式切换。 | 新增 `fifo_cdc_sync.v`（含 `ASYNC_REG`/`SHREG_EXTRACT`）、`fifo_rst_sync.v`（含 `rst_busy`）、同步读 `fifo_mem.v`、完整标志位及可配置 `FWFT_MODE`。 |
-| `asyn_fifo_20260802/` | 非对称 Style #2（`32 → 256`） | 1. **无法推断 FPGA Block RAM**：`fifomem.v` 采用组合异步读 `assign group_rdata[...] = MEM[raddr]`，导致 64 Kbit（`2048×32`）存储阵被迫用 Distributed LUT-RAM/FF 实现，无法映射 `RAMB18E1`/`RAMB36E1`。<br>2. **数据计数器滞后标志位 1 拍**：`fifo_data_count.v` 基于当前拍 `wbin`/`rbin` 寄存计数，而 `wfull`/`rempty` 基于 `wbinnext`/`rbinnext` 寄存，造成 `wr_data_count`/`rd_data_count` 与满空标志存在 1 周期相位错位；且使用 `* WRITE_RATIO` 而非移位。<br>3. **缺少 `ASYNC_REG` 与 `SHREG_EXTRACT = "NO"`**：Vivado 可能将两级同步寄存器打散布局或打包进 SRL 移位寄存器，显著降低 MTBF。<br>4. **缺少复位同步与跨时钟域复位保护（`wr_rst_busy`/`rd_rst_busy`）**（见 [2] Sec. 5.5）。<br>5. **写死异步读 FWFT**：`rd_data_vld` 仅为 `~rempty_next`，不支持 Standard 模式，且组合读存在空槽写毛刺泄露风险。<br>6. **缺少工程化标志与可配置性**：无 `almost_full/empty`、`prog_full/empty`、`wr_ack`、`overflow/underflow`、同步模式、`SYNC_STAGES` 配置及 AXI4-Stream 封装。 | 重构 `fifo_mem.v` 为 `posedge rclk` 同步读（真 `RAMB18E1`/`RAMB36E1` 推断 + `LUTRAM` 可选），基于 `wbinnext`/`rbinnext` 与精确移位消除计数 1 拍错位，新增零气泡 `fifo_fwft_adapter.v`、复位同步桥、完整状态标志与 `config_fifo_axis.v`。 |
-| `sync_fifo/sync_fifo.v`（2026-09） | 单时钟同步 FIFO | 1. **端口命名与异步 FIFO 不统一**，无法通过参数切换复用。<br>2. **阻塞 Block RAM 推断**：RAM 写块内包含异步复位条件 `if (!i_rst && write_accept)`，且输出 `o_data` 带异步复位，导致 Vivado 无法吸收 BRAM 输出寄存器。 | 通过 `FIFO_ASYNC = 0` 统一集成到 `config_fifo.v`，复用同一套端口、标志位、BRAM/LUTRAM 存储体与 FWFT 适配器，零 CDC 额外开销。 |
+所有复位输入均为低有效。启用内部复位桥时，复位异步生效，各复位桥在本域经过 `SYNC_STAGES` 个时钟上升沿后同步释放。时钟停摆会延迟释放。上电时请复位两端，尤其要确保 AXI 封装的 M 端独立复位桥得到有效复位。
 
----
+| 接口 | 生效的时钟 | 复位行为 |
+|---|---|---|
+| 原生 `config_fifo`，`FIFO_ASYNC=1`，`RESET_SYNC_EN=1` | `wclk` 和 `rclk` | 任一端复位都会清空两域。各端分别观察本域 `*_rst_busy`。 |
+| 原生异步 FIFO，`RESET_SYNC_EN=0` | `wclk` 和 `rclk` | 外部电路必须同时复位两域，再分别按本域时钟同步释放。不支持单侧复位。 |
+| 原生 `FIFO_ASYNC=0` | 仅 `wclk` | `wrst_n` 控制两端。内核忽略 `rclk` 和 `rrst_n`。禁用复位桥时，外部负责同步释放。 |
+| AXI `config_fifo_axis`，`FIFO_ASYNC=1` | S 端用 `s_axis_aclk`，M 端用 `m_axis_aclk` | 任一端复位都会清空内部 FIFO。只有 M 端复位才能撤回已经呈现的拍。 |
+| AXI `FIFO_ASYNC=0` | 两端都用 `s_axis_aclk` | 两个复位输入均生效。独立的 M 端复位桥也按 `s_axis_aclk` 释放。上下游应使用同一时钟。 |
 
-## 2. `Config_ip_fifo` 硬件架构
+在本域复位期间，原生写侧强制 `full=1`，原生读侧强制 `empty=1`。等本域忙信号撤销后再访问。复位通过控制状态使旧数据失效，RAM 和无效输出上的数据可能仍保留旧值。
+
+### AXI 单侧复位示例
+
+假设 A、B、C 依次排队，M 端已经给出 A，且 `m_axis_tvalid=1`、`m_axis_tready=0`。此时单独复位 S 端将丢弃 B 和 C。A 的数据、字节有效位、用户位和包尾标志保持不变，直到完成一次握手。即使 S 端仍在复位，M 端也可以接收 A。复位后新写入的数据排在 A 之后。若单独复位 M 端或同时复位两端，A 也会失效。
+
+要取消整包，请协调 M 端和下游收包逻辑一起复位。仅复位 S 端可能丢弃含 `TLAST` 的后半包，使下游一直等待包尾。上板前需检查实际复位脉宽，以及联合复位的 RAM 响应寄存器到独立复位的 M 输出寄存器之间的跨复位域路径，重点检查复位靠近传输边沿的情形。
+
+## 2. 数据通路与容量
 
 ```text
-                       写时钟域 (wclk)                           |                       读时钟域 (rclk)
-                                                                 |
-  wrst_n ──┬──► [fifo_rst_sync] ──► wrst_n_int, wr_rst_busy      |  rrst_n ──┬──► [fifo_rst_sync] ──► rrst_n_int, rd_rst_busy
-           └────────────── (联合异步拉低复位) ────────────────────┼───────────┘
-                                                                 |
-  wr_en ──► [fifo_wptr_ctrl] ──► wptr (格雷码) ───────────────────┼──► [fifo_cdc_sync (ASYNC_REG)] ──► rq2_wptr
-  din   ──┐  • Style #2 双指针     • full / almost_full          |                                        │
-          │  • wr_data_count       • prog_full / wr_ack / ovf    |                                        ▼
-          │  • wr_accept, waddr, wsub                            |     wq2_rptr ◄── [fifo_cdc_sync] ◄── [fifo_rptr_ctrl]
-          ▼                                                      |                                        │  • Style #2 双指针
-   ┌─────────────────────────────────────────────────────────────┼────────────────────────────────────┐   │  • core_empty / rd_data_count
-   │             fifo_mem (同步简单双口 RAM, SDP)                 │  posedge rclk 同步寄存输出          │◄──┘  • raddr, rsub, core_rd_accept
-   │  BANK_COUNT ∈ {1,2,4,8} | BRAM (RAMB18/36) 或 LUT-RAM       │  支持 MSB-first / LSB-first 拼包    │
-   └─────────────────────────────────────────────────────────────┼────────────────────────────────────┘
-                                                                 |                  │ mem_rdata (1 周期同步读)
-                                                                 |                  ▼
-                                                                 |        ┌───────────────────────┐
-                                                                 |        │ FWFT_MODE == 1 ?      │
-                                                                 |        │  是: fifo_fwft_adapter│──► dout, valid, empty,
-                                                                 |        │      (2 级预取滑槽)    │    almost_empty, prog_empty,
-                                                                 |        │  否: 直接旁路输出      │    rd_data_count, underflow
-                                                                 |        └───────────────────────┘
+wr_en + din -> 写指针控制器 -> 分组双口 RAM -> 同步读响应
+                                 ^               |
+                            读指针控制器          +-- Standard -> valid, dout
+                                                 +-- FWFT -> 输出寄存器和备用寄存器
+                                                 +-- AXI -> 保持 RAM 响应 -> M 输出寄存器
 ```
 
-### 2.1 格雷码 Style #2 读写指针控制器（`fifo_wptr_ctrl.v`、`fifo_rptr_ctrl.v`）
-- **Binary + Gray 并行双计数器**：每拍按完整组更新二进制指针（`wbinnext = wbin + write_group_done`），同步生成格雷码指针（`wgraynext = (wbinnext >> 1) ^ wbinnext`），RAM 地址直接取 `wbin[ADDR_WIDTH-1:0]`，彻底移除 Gray→Bin 组合延迟。
-- **标准异步满空判定**：
-  - `rempty_next = (rgraynext == rq2_wptr)`
-  - `wfull_next = (wgraynext == {~wq2_rptr[ADDR_WIDTH:ADDR_WIDTH-1], wq2_rptr[ADDR_WIDTH-2:0]})`
-- **同拍对齐的精确数据计数**：`wr_data_count` 和 `rd_data_count` 分别由 `wbinnext`/`wsub_next` 和 `rbinnext`/`rsub_next` 计算并在与 `full`/`empty` 同一拍寄存，消除旧版 1 拍相位错位。
-- **单时钟同步模式（`FIFO_ASYNC = 0`）**：通过 `generate` 自动裁剪两路 `fifo_cdc_sync` 同步器，直接比较 `wbinnext` 与 `rbinnext`，零同步延迟、零多余触发器。
+三条读通路按接口与配置选择。AXI 封装内部的 `u_fifo` 使用 Standard 模式，封装本身提供两个读侧存储位置。
 
-### 2.2 抗亚稳态 CDC 同步器（`fifo_cdc_sync.v`）
-- 支持可配置级数 `SYNC_STAGES ≥ 2`（默认 2 级，高频场景可设为 3 级以上）。
-- 强制标注 `(* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)`，确保 Vivado 将各级同步寄存器紧邻放置在同一个 Slice 中且不转换为 SRL 移位寄存器，最大化 MTBF。
+| 读通路 | 何时传输 | RAM 阵列外的排队容量 |
+|---|---|---|
+| Standard，`FWFT_MODE=0` | 在 `rd_en && !empty` 时接受读请求，一拍后按 `valid` 采样寄存输出。 | 已经受理的读请求不再占用队列容量。 |
+| 原生 FWFT，`FWFT_MODE=1` | `valid=1` 时首字已在输出端。在 `rd_en && valid` 的上升沿取走该字。 | 输出、备用和待返回 RAM 数据合计最多两个读字。 |
+| AXI4-Stream | 各通道在本域上升沿且 `TVALID && TREADY` 时完成一次传输。 | 一拍可保持的 RAM 响应和一拍寄存的 M 端输出。 |
 
-### 2.3 异步断言 / 同步释放复位桥（`fifo_rst_sync.v`）
-- 采用异步断言 / 同步释放复位同步器 [2]（Sec. 5.5）。
-- 异步模式且 `RESET_SYNC_EN=1` 时，`wrst_n & rrst_n` 异步清空两端，各时钟域经 `SYNC_STAGES` 拍后独立同步释放。设为 `0` 时，外部必须同时清空两域、分别同步释放，严禁单侧复位后继续读写旧队列。
-- 复位释放期间输出 `wr_rst_busy` / `rd_rst_busy` 屏蔽读写使能并拉高 `full`/`empty`，杜绝跨时钟域复位不同步导致的指针错乱。
+原生 FWFT 适配器满足 `out_valid + skid_valid + ram_valid <= 2`，当本拍取数后仍有空位时发起预取。AXI 的两个位置都占用时，RAM 寄存输出保持不变。RAM 响应移入 M 端寄存器的同一拍即可发起下一次读取。两条通路在持续有数据时都可每拍输出一个字。空队列写入首字后，仍需等待指针对读侧可见，并完成预取。
 
-### 2.4 同步非对称双口存储体（`fifo_mem.v`）
-- 通过 `BANK_COUNT = GROUP_WIDTH / LANE_WIDTH` 独立子 Bank 支持 `1:1`、`1:2`、`2:1`、`1:4`、`4:1`、`1:8`、`8:1` 全向非对称位宽。
-- **真正推断 Block RAM**：读写进程均不带异步复位，`posedge rclk` 寄存输出 `rdata_q`，使 Vivado 在 `MEM_TYPE = "BRAM"`（或 `"AUTO"` 且总容量 `≥ BRAM_THRESHOLD_BITS`）时直接映射 `RAMB18E1`/`RAMB36E1`，在 `"LUTRAM"` 时映射分布式 RAM + 寄存输出。
-- **可配置打包顺序**：`FIRST_WORD_MSB = 1` 与 Xilinx FIFO Generator（PG057）及 `asyn_fifo_20260802` 保持一致；`FIRST_WORD_MSB = 0` 支持 LSB 优先打包。宽转窄读取（`READ_RATIO > 1`）对子地址 `rsub_q` 在 `posedge rclk` 同步打拍，确保多路复用与同步 RAM 读数据严格对齐。
+等位宽时，填满的 FWFT 或 AXI 通路最多容纳 `WRITE_DEPTH + 2` 个字，AXI 参数名为 `DEPTH + 2`。若读时钟停摆，额外两个位置未必能利用。非对称位宽时，预取容量按**读字**计算，还要考虑整组 RAM 何时可供写端复用。
 
-### 2.5 零气泡 2 级预取 FWFT 适配器（`fifo_fwft_adapter.v`）
-- 在保持 BRAM/LUT-RAM 1 周期同步读的前提下，实现零延迟首字直通（`FWFT_MODE = 1`）与 100% 满吞吐连续读取。
-- 内部维护 3 个状态标志（`out_valid`、`skid_valid`、`ram_valid`），始终满足守恒不变量：
-  `adapter_occ = out_valid + skid_valid + ram_valid ≤ 2`
-- 当管道剩余空间非零时组合发出预取请求（`core_rd_en = !core_empty && !rd_rst_busy && (next_occ < 2)`），且读侧计数 `rd_data_count = core_rd_data_count + adapter_occ` 严格守恒。
-- 与 Xilinx FIFO Generator PG057 一致，FWFT 2 级预取缓冲提供额外 `+2` 字有效容量（1:1 位宽下有效深度为 `WRITE_DEPTH + 2`）。
+### 位宽转换与 RAM
 
-### 2.6 分域时序约束（`constraints/config_fifo_cdc.tcl`）
-- 摒弃危险的全局 `set_false_path`（全局 false path 会导致格雷码多 bit 间走线偏斜失控，破坏单 bit 翻转前提），改用：
-  - 对 `u_wptr_ctrl/wptr_reg* → u_sync_w2r/sync_pipe_reg[0]*` 与 `u_rptr_ctrl/rptr_reg* → u_sync_r2w/sync_pipe_reg[0]*` 施加 `set_max_delay -datapath_only`，上限为 `min(T_wclk, T_rclk)`。
-  - 仅对复位同步器的异步清零端（`u_*rst_sync/rst_pipe_reg*/CLR`）以及受格雷码空满协议保护的分布式 LUT-RAM 跨时钟域数组路径（`u_mem/*G_LUTRAM.mem_reg* → u_mem/*G_LUTRAM.rdata_q_reg*`）施加精准 `set_false_path`。
+- 较宽的字定义一组，较窄的字定义组内一个分段。支持的写读位宽比为 `1:1`、`1:2`、`2:1`、`1:4`、`4:1`、`1:8` 和 `8:1`。组深度 `WRITE_DEPTH / WRITE_RATIO` 必须整除，结果为不小于 4 的 2 的幂。
+- 窄写宽读时，最后一个分段写入后整组才可读。宽写窄读时，读完最后一个分段才会向写端释放整组。`FIRST_WORD_MSB=1` 表示首个分段放在高位，设为 0 则低位优先。`rsub_q` 随同步 RAM 输出一起寄存。
+- `fifo_mem.v` 的存储数组和读数据寄存器不带复位，以利于 RAM 推断。`MEM_TYPE="AUTO"` 在总容量达到 `BRAM_THRESHOLD_BITS` 时选择块 RAM 分支，默认阈值为 4096 位。AXI 的存储位宽还包括 `TUSER`、`TLAST` 和 `TKEEP`。实际映射的器件原语请查看综合报告。
 
----
+## 3. 计数与阈值时序
 
-## 3. 真实硬件 CDC 深度余量分析
+`wr_data_count` 按写字统计，包含尚未凑齐一组的窄写数据。写侧看到读指针推进后，对应的预取数据才从写侧计数中扣除。`rd_data_count` 包含读侧可见的完整读字以及 FWFT 或 AXI 已占用的读侧位置。RAM 响应尚未送到输出端时，计数就可能已经非零。异步模式下，两端看到对方的指针变化都存在同步延迟。
 
-经典 FIFO 深度计算公式 [3] 假设 **指针跨时钟域同步延迟为零**：
+| 参数 | 状态信号时序 |
+|---|---|
+| `HIGH_PERFORMANCE=0`，默认值 | 控制器按下一拍指针与组内分段位置计算，读侧预取占用量与之对齐。 |
+| `HIGH_PERFORMANCE=1` | 在对端指针转换后增加寄存器。`wr_data_count`、`almost_full`、`prog_full` 延迟一个写时钟上升沿。`rd_data_count`、`almost_empty`、`prog_empty` 延迟一个读时钟上升沿。FWFT 和 AXI 的读侧占用量也同步延迟。 |
 
-- 理论公式：`D_min = B - floor(B × T_wr_eff / T_rd_eff)`（其中 `B` 为最坏背靠背突发长度）。
-- 典型例子：Case 1（`80 → 50 MHz`、`B = 120`、无空闲）理论值为 `45`；Case 5（`30 → 50 MHz`）与 Case 7（`30 → 30 MHz`）理论值仅为 `1`。
+该流水级保持 `full`、`empty`、读写受理、`wr_ack`、`valid`、上溢、下溢及数据时序不变。AXI 封装对外提供计数和可编程阈值标志，握手时序同样保持不变。AXI 的待返回 RAM 数据和 M 端输出各自按对应复位信号清零占用状态。
 
-在真实异步 FPGA 硬件中，指针跨时钟域存在不可忽略的 **往返同步 + 预取延迟**：
-1. **写到读可见延迟（`T_w2r`）**：写指针打拍 + `SYNC_STAGES` 级读域同步 + 同步 BRAM/FWFT 预取（`Config_ip_fifo` 约 `2 wclk + 4 rclk`，Xilinx `fifo_generator` v13.2 BRAM FWFT 多约 `1~2 rclk`）。在此期间写端已提前写入若干数据，使实际峰值占用高于理论值 `ceil(T_w2r / T_wr_eff)` 字。
-2. **读到写空间释放延迟（`T_r2w`）**：即便读频高于写频（如 Case 5、Case 7），如果 `WRITE_DEPTH` 小于往返延迟 `T_w2r + T_r2w` 内的在途字数，写端仍会短暂触发 `full` 停顿。
+`almost_full` 在写侧计数达到 `WRITE_DEPTH - 1` 时置位，`almost_empty` 在读侧计数小于等于 1 时置位。可编程阈值比较包含等号，即 `>= PROG_FULL_THRESH` 和 `<= PROG_EMPTY_THRESH`。启用流水级后，最后一次写入可能使 `full` 比计数到达深度提前一拍。按阈值控制上游时，请给这一拍和上游响应时间留出余量。
 
-UVM 1.2 与 Vivado XSim 实测在两款 IP 上同时印证了这一工程规律：
-- **Case 5（`30 → 50 MHz`，理论 `D_min = 1`）**：`Config_ip_fifo` 实测峰值 **4 字**，Xilinx FIFO 实测峰值 **6 字**；深度取 `4` 时因 `T_r2w` 往返延迟产生满停顿，深度取 `16` 时零停顿流式通过（这也正是 Xilinx FIFO Generator 强制异步最小深度为 `16` 的根本原因）。
-- **Case 1（`80 → 50 MHz`，理论 `D_min = 45`）**：`Config_ip_fifo` 实测峰值 **50 字**，Xilinx FIFO 实测峰值 **52 字**，均比理论值高 `5~7` 字，选用 `WRITE_DEPTH = 64` 即可完全覆盖。
-- **工程选型建议**：实际异步 FIFO 深度应按 `D_min + ceil((T_w2r + T_r2w) / T_wr_eff)` 向上取 2 的整数次幂，且双时钟流式传输场景建议深度 `≥ 16`。
+## 4. 指针跨域与时序约束
 
----
+各控制器将二进制组地址和对应格雷码分别寄存。双时钟模式下，读写指针以格雷码形式通过 `fifo_cdc_sync` 跨域，要求 `SYNC_STAGES >= 2`。读侧比较下一读指针与同步后的写指针来判空。写侧将同步后的读指针最高两位取反，再与下一写指针比较来判满。低速接收端可能跳过中间码值，单比特变化断言应放在源端。单时钟模式直接比较下一拍二进制指针。
+
+针对每个异步 FIFO，综合后先定义两个时钟，再进入内核实例作用域，用 `source` 加载 [config_fifo_cdc.tcl](../constraints/config_fifo_cdc.tcl)。AXI 封装内先执行 `current_instance u_fifo`，加载后回到上级作用域单独处理 `u_mrst_sync`。[check_cdc.tcl](../bench/vivado/check_cdc.tcl) 提供独立和嵌套实例示例。若改变同步级数，请将示例中的 M 复位桥引脚数量检查改为对应的 `SYNC_STAGES`。
+
+- 每个格雷码源寄存器到第一级同步器相应位施加 `set_max_delay -datapath_only`。每个方向的整组总线施加一条 `set_bus_skew`。两者上限均为 `min(T_write, T_read)`。检查顶层时钟分组和范围更广的例外是否覆盖这些路径。
+- 脚本将假路径限定在匹配到的复位同步器清零端，以及指针协议保护的 LUTRAM 阵列到读数据寄存器的跨域路径。层级或 RAM 改动后应复核匹配结果，保留其余复位分发路径的时序检查。
+- `ASYNC_REG` 与 `SHREG_EXTRACT` 用于引导实现。布线后仍需复核同步器布局、跨复位域路径、恢复与移除时间、建立与保持时间，以及 `report_bus_skew`。独立综合检查不覆盖板级 I/O 时序。
+
+选深度时，应按最坏突发长度和下游最长停顿估算积压量，再考虑写指针对读侧可见的延迟、预取时间和读指针返回写侧的延迟。即使读时钟更快，短 FIFO 也可能来不及释放空间。可先在目标业务流量下扫描相位、停顿和复位恢复，再确定满足约束的组深度。
+
+## 5. 可复现验证
+
+在仓库根目录运行下列命令。前两项使用 Python 3 和 Icarus Verilog，形式验证与变异测试使用 Python 3 和 Yosys 或 YoWASP Yosys。
+
+| 命令 | 检查范围与已记录结果 |
+|---|---|
+| `python scripts/run_matrix.py` | 最小组深度 4 下的 [224 组配置](../results/matrix_summary.txt)，成对比较两种状态延迟。同时用 [check_fwft.py](../scripts/check_fwft.py) 遍历一位数据、按时钟采样复位的 FWFT 模型。 |
+| `python scripts/run_axis_reset.py` | [8 组配置](../results/axis_reset_summary.txt) 覆盖两种时钟模式、两种流水设置和两级或三级同步器。[测试代码](../tb/sweep/axis_reset_tb.sv) 检查独立复位、反压、顺序、容量、吞吐和状态信号。 |
+| `python scripts/run_formal.py` | [时序归纳与可达性检查](../results/formal_summary.txt) 覆盖原生异步 Standard 和 FWFT，限定读写均为一位、深度 4、LUTRAM、两级同步、`HIGH_PERFORMANCE=0`、`RESET_SYNC_EN=0`，初始共同复位。 |
+| `python scripts/run_mutation.py` | 在临时 RTL 副本中注入的 [15 个指定故障均被检出](../results/mutation_summary.txt)。每个故障都要求在 20 个全局采样步内找到可达的 SAT 反例。 |
+| `vivado -mode batch -source bench/vivado/check_cdc.tcl` | [3 组独立综合检查](../results/cdc_summary.txt) 验证格雷码路径数量、延迟要求与裕量，并施加总线偏斜约束。详细报告在 `build/cdc_reports/`。 |
+
+在 Vivado 命令末尾追加 `-tclargs route` 可执行布局布线。请结合 `*.route.rpt`、`*.skew.rpt` 和 `*.routed.rpt` 查看结果。该脚本使用示例时钟缓冲器位置，完整工程仍需在实际时钟和 I/O 约束下复核。
+
+[形式验证环境](../tb/formal/async_fifo.svh) 允许两个时钟独立变化或同时出现边沿，在给定假设下检查安全属性和数据顺序。其他位宽、AXI 封装、模拟亚稳态和物理复位时序仍需分别验证。[ModelSim 参数扫描](../scripts/run_sweep.ps1) 和 [UVM 回归](../scripts/run_uvm.ps1) 可补充业务流量与标志位测试。
+
+## 6. 历史设计说明
+
+早期 `asyn_fifo/` 的经验促使本版增加满写保护、显式传递参数，并分别寄存二进制和格雷码指针。`asyn_fifo_20260730/` 与 `asyn_fifo_20260802/` 的改进点包括同步器属性、两域复位协调、分组同步 RAM，以及计数与阈值对齐。旧 `sync_fifo/sync_fifo.v` 的单时钟场景已由共用内核覆盖。
 
 ## 参考资料
 
-1. C. E. Cummings, *"Simulation and Synthesis Techniques for Asynchronous FIFO Design"*, SNUG San Jose, 2002 (Rev 1.2).
-2. C. E. Cummings, *"Clock Domain Crossing (CDC) Design & Verification Techniques Using SystemVerilog"*, SNUG Boston, 2008.
-3. P. Satish, *"FIFO Depth Calculation Made Easy"*, Hardware Design Application Note.
+1. C. E. Cummings, *Simulation and Synthesis Techniques for Asynchronous FIFO Design*, SNUG San Jose, 2002, Rev 1.2.
+2. C. E. Cummings, *Clock Domain Crossing (CDC) Design & Verification Techniques Using SystemVerilog*, SNUG Boston, 2008.
+3. P. Satish, *FIFO Depth Calculation Made Easy*, Hardware Design Application Note.
 4. AMD/Xilinx, *FIFO Generator v13.2 LogiCORE IP Product Guide (PG057)*.

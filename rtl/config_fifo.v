@@ -36,7 +36,9 @@ module config_fifo #(
     parameter         MEM_TYPE            = "AUTO",
     parameter integer BRAM_THRESHOLD_BITS = 4096,
     parameter integer FIRST_WORD_MSB      = 1,
-    parameter integer RESET_SYNC_EN       = 1
+    parameter integer RESET_SYNC_EN       = 1,
+    // Adds one local cycle to count, almost and programmable flags only.
+    parameter integer HIGH_PERFORMANCE    = 0
 ) (
     // Write clock domain
     input  wire                                                        wclk,
@@ -97,6 +99,8 @@ module config_fifo #(
             $fatal(1, "config_fifo: GROUP_DEPTH (%0d) must be a power of two and >= 4", GROUP_DEPTH);
         if (SYNC_STAGES < 2)
             $fatal(1, "config_fifo: SYNC_STAGES (%0d) must be >= 2", SYNC_STAGES);
+        if (HIGH_PERFORMANCE != 0 && HIGH_PERFORMANCE != 1)
+            $fatal(1, "config_fifo: HIGH_PERFORMANCE must be 0 or 1");
         if (PROG_FULL_THRESH < 1 || PROG_FULL_THRESH > WRITE_DEPTH)
             $fatal(1, "config_fifo: PROG_FULL_THRESH (%0d) out of range 1..%0d", PROG_FULL_THRESH, WRITE_DEPTH);
         if (PROG_EMPTY_THRESH < 0 || PROG_EMPTY_THRESH >= READ_DEPTH)
@@ -211,11 +215,13 @@ module config_fifo #(
     // Write & Read pointer controllers
     // -------------------------------------------------------------------------
     fifo_wptr_ctrl #(
+        .BRAM_PORT        (USE_BRAM),
         .FIFO_ASYNC       (FIFO_ASYNC),
         .ADDR_WIDTH       (ADDR_WIDTH),
         .WRITE_RATIO      (WRITE_RATIO),
         .SUB_WIDTH        (WRITE_SUB_W),
         .WRITE_DEPTH      (WRITE_DEPTH),
+        .HIGH_PERFORMANCE (HIGH_PERFORMANCE),
         .PROG_FULL_THRESH (PROG_FULL_THRESH)
     ) u_wptr_ctrl (
         .wclk           (wclk),
@@ -241,11 +247,13 @@ module config_fifo #(
     assign full = full_reg | wr_rst_busy_int;
 
     fifo_rptr_ctrl #(
+        .BRAM_PORT         (USE_BRAM),
         .FIFO_ASYNC        (FIFO_ASYNC),
         .ADDR_WIDTH        (ADDR_WIDTH),
         .READ_RATIO        (READ_RATIO),
         .SUB_WIDTH         (READ_SUB_W),
         .READ_DEPTH        (READ_DEPTH),
+        .HIGH_PERFORMANCE (HIGH_PERFORMANCE),
         .PROG_EMPTY_THRESH (PROG_EMPTY_THRESH)
     ) u_rptr_ctrl (
         .rclk           (rclk_eff),
@@ -271,6 +279,44 @@ module config_fifo #(
     // Synchronous Simple Dual-Port RAM (BRAM or LUT-RAM)
     // -------------------------------------------------------------------------
     wire [READ_WIDTH-1:0] mem_rdata;
+    wire [READ_WIDTH-1:0] port_data;
+    wire port_we, port_re;
+    generate
+        if (USE_BRAM != 0) begin : G_BRAM_CTRL
+            // A falling-edge sample of the *synchronized* reset release
+            // arms the very first legal rising-edge write. This keeps
+            // asynchronous-control FFs off the BRAM WE/EN/ADDR inputs.
+            // wr_en itself must be a synchronous input from the writer.
+            // With an external bridge the integrator supplies this enable
+            // directly with synchronous release and reset held over a clock.
+            wire armed;
+            if (RESET_SYNC_EN != 0) begin : G_ARM
+                reg armed_q = 1'b0;
+                always @(negedge wclk) armed_q <= wrst_n_int;
+                assign armed = armed_q;
+            end else begin : G_EXTERNAL
+                assign armed = wrst_n_int;
+            end
+            assign port_we = wr_en && !full_reg && armed;
+
+            // A nonempty queue may reread its own head on a stalled cycle.
+            // Only an accepted read may change the visible RAM response.
+            // Preserve the previous response even when the head advances
+            // and AXIS holds a second beat in the RAM response slot.
+            assign port_re = !core_empty_reg;
+            reg accepted_q;
+            reg [READ_WIDTH-1:0] held_q;
+            always @(posedge rclk_eff) begin
+                accepted_q <= core_rd_accept;
+                if (accepted_q) held_q <= port_data;
+            end
+            assign mem_rdata = accepted_q ? port_data : held_q;
+        end else begin : G_LUTRAM_CTRL
+            assign port_we = wr_accept;
+            assign port_re = core_rd_accept;
+            assign mem_rdata = port_data;
+        end
+    endgenerate
 
     fifo_mem #(
         .WRITE_WIDTH    (WRITE_WIDTH),
@@ -285,15 +331,15 @@ module config_fifo #(
         .FIRST_WORD_MSB (FIRST_WORD_MSB)
     ) u_mem (
         .wclk  (wclk),
-        .wr_en (wr_accept),
+        .wr_en (port_we),
         .waddr (waddr),
         .wsub  (wsub),
         .wdata (din),
         .rclk  (rclk_eff),
-        .rd_en (core_rd_accept),
+        .rd_en (port_re),
         .raddr (raddr),
         .rsub  (rsub),
-        .rdata (mem_rdata)
+        .rdata (port_data)
     );
 
     // -------------------------------------------------------------------------
@@ -323,7 +369,19 @@ module config_fifo #(
                 .adapter_occ (fwft_occ)
             );
 
-            assign rd_cnt_eff    = core_rd_data_count + {{(RD_CNT_W-2){1'b0}}, fwft_occ};
+            // Match adapter occupancy to the sample used by u_rptr_ctrl.
+            wire [1:0] sampled_occ;
+            if (HIGH_PERFORMANCE != 0) begin : G_PIPE_OCC
+                reg [1:0] occ_q;
+                always @(posedge rclk_eff or negedge rrst_n_int) begin
+                    if (!rrst_n_int) occ_q <= 0;
+                    else occ_q <= fwft_occ;
+                end
+                assign sampled_occ = occ_q;
+            end else begin : G_INLINE_OCC
+                assign sampled_occ = fwft_occ;
+            end
+            assign rd_cnt_eff    = core_rd_data_count + {{(RD_CNT_W-2){1'b0}}, sampled_occ};
             assign dout          = fwft_dout;
             assign empty         = fwft_empty | rd_rst_busy_int;
             assign valid         = fwft_valid & ~rd_rst_busy_int;
@@ -331,12 +389,6 @@ module config_fifo #(
             assign almost_empty  = (rd_cnt_eff <= 1);
             assign prog_empty    = (rd_cnt_eff <= PROG_EMPTY_THRESH);
 
-            always @(posedge rclk_eff or negedge rrst_n_int) begin
-                if (!rrst_n_int)
-                    underflow_reg <= 1'b0;
-                else
-                    underflow_reg <= rd_en & (fwft_empty | rd_rst_busy_int);
-            end
         end else begin : G_STD
             assign core_rd_en    = rd_en;
             assign dout          = mem_rdata;
@@ -346,15 +398,14 @@ module config_fifo #(
             assign almost_empty  = core_almost_empty;
             assign prog_empty    = core_prog_empty;
 
-            always @(posedge rclk_eff or negedge rrst_n_int) begin
-                if (!rrst_n_int)
-                    underflow_reg <= 1'b0;
-                else
-                    underflow_reg <= rd_en & (core_empty_reg | rd_rst_busy_int);
-            end
         end
     endgenerate
 
+    // Both modes use the externally visible empty indication, including reset busy.
+    always @(posedge rclk_eff or negedge rrst_n_int) begin
+        if (!rrst_n_int) underflow_reg <= 1'b0;
+        else underflow_reg <= rd_en && empty;
+    end
     assign underflow = underflow_reg;
 
 endmodule

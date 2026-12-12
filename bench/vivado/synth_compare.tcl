@@ -16,7 +16,8 @@ set rpt_dir    [file join $repo_root "build" "synth_reports"]
 set xproj_dir  [file join $repo_root "build" "vivado_synth"]
 
 file mkdir $rpt_dir
-file delete -force $xproj_dir
+set group [expr {$argc ? [lindex $argv 0] : "all"}]
+if {$group ni {ours vendor hp all}} {error "Use ours, vendor, hp or all"}
 
 set part "xc7a35tcpg236-1"
 set rtl_files [list \
@@ -41,8 +42,11 @@ set our_configs [list \
     [list sync_bram_fwft_32x512        0 32  32  512 1 BRAM   384 128] \
 ]
 
+foreach hp {0 1} {
+if {$group eq "vendor" || ($group eq "hp" && !$hp) || ($group eq "ours" && $hp)} {continue}
 foreach cfg $our_configs {
     lassign $cfg name is_async ww rw wd fwft mem pf pe
+    if {$hp} {set name "hp_$name"}
     puts "=================================================================="
     puts "SYNTH OURS: $name (async=$is_async W=${ww}->${rw} D=$wd fwft=$fwft mem=$mem)"
     puts "=================================================================="
@@ -61,7 +65,8 @@ foreach cfg $our_configs {
         -generic PROG_EMPTY_THRESH=$pe \
         -generic MEM_TYPE=\"$mem\" \
         -generic FIRST_WORD_MSB=1 \
-        -generic RESET_SYNC_EN=1
+        -generic RESET_SYNC_EN=1 \
+        -generic HIGH_PERFORMANCE=$hp
 
     create_clock -name wclk -period 10.000 [get_ports wclk]
     if {$is_async != 0} {
@@ -70,13 +75,15 @@ foreach cfg $our_configs {
     }
 
     report_utilization -file [file join $rpt_dir "ours_${name}_util.rpt"]
-    report_timing_summary -delay_type max -max_paths 5 -file [file join $rpt_dir "ours_${name}_timing.rpt"]
+    report_timing_summary -delay_type min_max -max_paths 5 -file [file join $rpt_dir "ours_${name}_timing.rpt"]
     close_project
+}
 }
 
 # -----------------------------------------------------------------------------
 # Part 2: Synthesize Xilinx fifo_generator v13.2 (5 matched OOC configurations)
 # -----------------------------------------------------------------------------
+if {$group in {ours hp}} {puts "CUSTOM_FIFO_OOC_DONE"; return}
 create_project -force xfifo_synth $xproj_dir -part $part
 
 # Format: {cfg_name impl perf ww rw wd rd pf pe is_async use_safety}
@@ -159,8 +166,8 @@ foreach cfg $xil_configs {
     }
 
     report_utilization -file [file join $rpt_dir "xilinx_${name}_util.rpt"]
-    report_timing_summary -delay_type max -max_paths 5 -file [file join $rpt_dir "xilinx_${name}_timing.rpt"]
+    report_timing_summary -delay_type min_max -max_paths 5 -file [file join $rpt_dir "xilinx_${name}_timing.rpt"]
     close_design
 }
 
-puts "ALL 10 OOC SYNTHESIS REPORTS GENERATED IN: $rpt_dir"
+puts "FIFO_OOC_DONE $group $rpt_dir"

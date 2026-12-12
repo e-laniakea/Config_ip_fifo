@@ -1,0 +1,9 @@
+case_name,core,pdf_min_depth,fifo_depth,peak_live_occ,first_lat_ns,burst_dur_ns,wr_words,rd_words
+Case1_80to50MHz_NoIdle,Config_ip_fifo,45,64,50,104.250,2484.250,120,120
+Case3_80to50MHz_Duty50_25,Config_ip_fifo,83,128,84,105.250,9625.250,120,120
+Case5_30to50MHz_NoIdle,Config_ip_fifo,1,16,4,111.657,4071.657,120,120
+Case6_30to50MHz_Idle1_3,Config_ip_fifo,20,32,22,109.157,9629.157,120,120
+Case7_30to30MHz_PhaseShift,Config_ip_fifo,1,16,6,178.370,4145.116,120,120
+Case8_50to50MHz_Idle1_3,Config_ip_fifo,60,64,61,106.300,9626.300,120,120
+Case9_100MHz_Burst160_8of10,Config_ip_fifo,32,64,36,53.700,2023.700,160,160
+Case10_25to100MHz_25pctWin,Config_ip_fifo,75,128,75,2987.100,4017.100,100,100

@@ -1,106 +1,105 @@
-# Config_ip_fifo Architecture & Legacy Audit
+# Config_ip_fifo architecture and integration
 
-[English](ARCHITECTURE.md) | [中文架构说明](ARCHITECTURE_CN.md)
+[English](ARCHITECTURE.md) | [中文架构说明](ARCHITECTURE_CN.md) | [Quick start](../README.md)
 
-## 1. Legacy Codebase Audit
+Use `full` and `empty` for native FIFO admission and `TVALID && TREADY` for AXI4-Stream transfers. Counts and thresholds describe a local view of occupancy. Their latency depends on the configuration. On AXI, an S-only reset preserves the beat already offered to M.
 
-Before designing `Config_ip_fifo`, four legacy FIFO variants were audited against Cummings' async FIFO & CDC guidelines [1][2]:
+## 1. Clocks and resets
 
-| Legacy Variant | Architecture Style | Critical Defects & Missing Features Found | Resolution in `Config_ip_fifo` |
-|---|---|---|---|
-| `asyn_fifo/` (Mar 2025) | Cummings Style #1 (Gray-only counter) | 1. **`fifomem` missing `wfull` write guard**: `wclken` tied directly to `winc`, allowing writes to corrupt unread data when full (SNUG 2002 Rev 1.2 Sec. 12.2 bug).<br>2. **Incomplete sensitivity list in `wptr_full.v`**: `always @(wptr or winc)` omits `wfull` (the exact Mario da Costa errata fixed in Rev 1.2).<br>3. **Unpropagated top-level parameters**: `fifo.v` omits `#(DSIZE, ASIZE)` when instantiating submodules.<br>4. **Long Gray → Bin → +1 → Gray critical path**. | Upgraded to Cummings Style #2 dual binary+Gray pointers (`fifo_wptr_ctrl.v`, `fifo_rptr_ctrl.v`), gated `wr_accept = wr_en & ~full_reg & ~wr_rst_busy`, and unified top-level parameterization. |
-| `asyn_fifo_20260730/` | Cummings Style #2 (Symmetric) | Fixed `wfull` guard and parameter passing, but lacks `ASYNC_REG` placement attributes, reset synchronizers, Block RAM inference (uses combinational `assign rdata = mem[raddr]`), `data_count`, programmable/almost flags, overflow/underflow indicators, and FWFT/Standard mode selection. | Added `fifo_cdc_sync.v` with `ASYNC_REG`/`SHREG_EXTRACT`, `fifo_rst_sync.v` with `rst_busy`, synchronous `fifo_mem.v`, full flag suite, and selectable `FWFT_MODE`. |
-| `asyn_fifo_20260802/` | Asymmetric Style #2 (`32 → 256`) | 1. **No Block RAM inference**: combinational read (`assign group_rdata[...] = MEM[raddr]`) prevents `RAMB18E1`/`RAMB36E1` inference, forcing a 64 Kbit (`2048×32`) buffer into Distributed LUT-RAM/FFs.<br>2. **1-cycle data-count skew**: `fifo_data_count.v` computes counts from current `wbin`/`rbin` while `wfull`/`rempty` register from `wbinnext`/`rbinnext`, causing `wr_data_count`/`rd_data_count` to lag status flags by 1 cycle; also uses `* WRITE_RATIO` instead of bit shifts.<br>3. **Missing `ASYNC_REG` & `SHREG_EXTRACT = "NO"`**: Vivado can scatter synchronizer FFs or pack them into SRL shift registers, degrading MTBF.<br>4. **No reset synchronization or `rst_busy` gating** ([2] Sec. 5.5).<br>5. **Hardcoded async-read FWFT only**: `rd_data_vld = ~rempty_next`, no Standard mode, and combinational read exposes empty-slot write glitches to `rclk`.<br>6. **Missing production flags**: no `almost_full/empty`, `prog_full/empty`, `wr_ack`, `overflow/underflow`, `SYNC_STAGES`, sync mode, or AXI4-Stream wrapper. | Rebuilt `fifo_mem.v` with registered `rclk` reads (true `RAMB18E1`/`RAMB36E1` inference + `LUTRAM` option), computed `wr_data_count`/`rd_data_count` from `wbinnext`/`rbinnext` via exact bit-shifts, added `fifo_fwft_adapter.v` for zero-bubble BRAM FWFT, added reset synchronizers, full flags, and `config_fifo_axis.v`. |
-| `sync_fifo/sync_fifo.v` (Sep 2026) | Single-clock synchronous | 1. **Incompatible port interface** compared to async FIFO.<br>2. **Blocks BRAM inference**: RAM write block checks `if (!i_rst && write_accept)` inside the memory array process and applies an async reset to `o_data`, preventing Vivado from absorbing output registers into `RAMB18E1`/`RAMB36E1`. | Unified into `config_fifo.v` via `FIFO_ASYNC = 0`, sharing identical ports, flags, BRAM/LUTRAM memory, and FWFT/Standard behavior with zero CDC overhead. |
+All reset inputs are active low. With the internal bridges enabled, reset assertion is asynchronous. Each bridge releases after `SYNC_STAGES` rising edges of its local clock. A stopped clock delays release. Drive both resets at startup, including the independent M reset on the AXI wrapper.
 
----
+| Interface | Active clocks | Reset behavior |
+|---|---|---|
+| Native `config_fifo`, `FIFO_ASYNC=1`, `RESET_SYNC_EN=1` | `wclk`, `rclk` | Either reset flushes both domains. Each side observes its own `*_rst_busy`. |
+| Native asynchronous FIFO, `RESET_SYNC_EN=0` | `wclk`, `rclk` | External logic must reset both sides together and release each reset synchronously to its clock. One-sided resets are unsupported. |
+| Native `FIFO_ASYNC=0` | `wclk` only | `wrst_n` controls both sides. The core ignores `rclk` and `rrst_n`. Supply synchronous release externally if the bridge is disabled. |
+| AXI `config_fifo_axis`, `FIFO_ASYNC=1` | S on `s_axis_aclk`, M on `m_axis_aclk` | Either reset flushes the internal FIFO. Only M reset can withdraw a presented beat. |
+| AXI `FIFO_ASYNC=0` | Both channels use `s_axis_aclk` | Both reset inputs still apply. The independent M reset bridge releases on `s_axis_aclk`. Use one clock for both endpoints. |
 
-## 2. `Config_ip_fifo` Hardware Architecture
+During local reset the native write side forces `full=1` and the native read side forces `empty=1`. Wait for local busy to clear. Reset invalidates storage through control state. RAM contents and inactive output payloads can retain old values.
+
+### AXI reset example
+
+Suppose beats A, B and C are queued, A has `m_axis_tvalid=1` and M holds `m_axis_tready=0`. Resetting S discards B and C. A keeps its data, byte enables, user bits and last flag until its single handshake, even if M becomes ready during S reset. Fresh beats follow A. Resetting M alone or resetting both sides discards A as well.
+
+For a packet abort, coordinate M reset with the downstream packet consumer. S-only reset can discard the suffix containing `TLAST` and leave the consumer waiting for the end of a packet. Check physical reset pulse widths and the crossing from the jointly reset RAM slot to the independently reset M slot, especially near a transfer edge.
+
+## 2. Data path and capacity
 
 ```text
-                       Write Clock Domain (wclk)                 |                 Read Clock Domain (rclk)
-                                                                 |
-  wrst_n ──┬──► [fifo_rst_sync] ──► wrst_n_int, wr_rst_busy      |  rrst_n ──┬──► [fifo_rst_sync] ──► rrst_n_int, rd_rst_busy
-           └───────────── (combined async assert) ───────────────┼───────────┘
-                                                                 |
-  wr_en ──► [fifo_wptr_ctrl] ──► wptr (Gray) ────────────────────┼──► [fifo_cdc_sync (ASYNC_REG)] ──► rq2_wptr
-  din   ──┐  • Style #2 bin+Gray   • full / almost_full          |                                        │
-          │  • wr_data_count       • prog_full / wr_ack / ovf    |                                        ▼
-          │  • wr_accept, waddr, wsub                            |     wq2_rptr ◄── [fifo_cdc_sync] ◄── [fifo_rptr_ctrl]
-          ▼                                                      |                                        │  • Style #2 bin+Gray
-   ┌─────────────────────────────────────────────────────────────┼────────────────────────────────────┐   │  • core_empty / rd_data_count
-   │             fifo_mem (Synchronous Simple Dual-Port RAM)     │  Registered posedge rclk read      │◄──┘  • raddr, rsub, core_rd_accept
-   │  BANK_COUNT ∈ {1,2,4,8} | BRAM (RAMB18/36) or LUT-RAM       │  MSB-first or LSB-first packing    │
-   └─────────────────────────────────────────────────────────────┼────────────────────────────────────┘
-                                                                 |                  │ mem_rdata (1-cycle sync read)
-                                                                 |                  ▼
-                                                                 |        ┌───────────────────────┐
-                                                                 |        │ FWFT_MODE == 1 ?      │
-                                                                 |        │  Yes: fifo_fwft_      │──► dout, valid, empty,
-                                                                 |        │       adapter (2-deep │    almost_empty, prog_empty,
-                                                                 |        │       skid prefetch)  │    rd_data_count, underflow
-                                                                 |        │  No : direct bypass   │
-                                                                 |        └───────────────────────┘
+wr_en + din -> write controller -> banked dual-port RAM -> registered response
+                                        ^                      |
+                                read controller                +-- Standard -> valid, dout
+                                                               +-- FWFT -> output + skid
+                                                               +-- AXI -> held response -> M register
 ```
 
-### 2.1 Gray Style #2 Dual-Pointer Controllers (`fifo_wptr_ctrl.v`, `fifo_rptr_ctrl.v`)
-- **Dual Binary + Gray Counters**: Each domain increments a binary group counter (`wbinnext = wbin + write_group_done`) and converts to Gray code (`wgraynext = (wbinnext >> 1) ^ wbinnext`) in parallel, keeping RAM addressing (`waddr = wbin[ADDR_WIDTH-1:0]`) free of Gray-to-binary decode delay.
-- **Exact Asynchronous Full & Empty Equations**:
-  - `rempty_next = (rgraynext == rq2_wptr)`
-  - `wfull_next = (wgraynext == {~wq2_rptr[ADDR_WIDTH:ADDR_WIDTH-1], wq2_rptr[ADDR_WIDTH-2:0]})`
-- **Zero-Skew Occupancy Counters**: Both `wr_data_count` and `rd_data_count` are registered from `wbinnext`/`wsub_next` and `rbinnext`/`rsub_next` on the exact same clock edge as `full`/`empty`, eliminating the 1-cycle flag-to-count skew present in `asyn_fifo_20260802/`.
-- **Single-Clock Mode (`FIFO_ASYNC = 0`)**: The `generate` blocks bypass both `fifo_cdc_sync` instances and compare `wbinnext` vs `rbinnext` directly in the single `wclk` domain, achieving 0-cycle synchronization overhead and zero wasted synchronizer flip-flops.
+The three read paths are alternatives. The AXI wrapper instantiates a Standard core as `u_fifo`. It implements its own two read slots.
 
-### 2.2 Metastability-Hardened CDC Synchronizer (`fifo_cdc_sync.v`)
-- Parameterized `STAGES` (`SYNC_STAGES ≥ 2`, defaulting to 2, configurable to 3+ for high-frequency domains).
-- Decorated with `(* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)` so Vivado places all synchronizer stages in the same slice with minimal routing delay and never collapses them into `SRL16E`/`SRL32E` shift registers.
+| Read path | When a word transfers | Storage beyond the RAM array |
+|---|---|---|
+| Standard, `FWFT_MODE=0` | An accepted `rd_en && !empty` requests a word. Sample the registered response with `valid` one cycle later. | No extra queued word after the read has been accepted. |
+| Native FWFT, `FWFT_MODE=1` | A word is already visible when `valid=1`. A rising edge with `rd_en && valid` consumes it. | At most two read words across the output, skid and pending RAM response. |
+| AXI4-Stream | Each channel transfers only on its own rising edge with `TVALID && TREADY`. | One held RAM response and one registered M beat. |
 
-### 2.3 Async-Assert / Sync-Deassert Reset Bridge (`fifo_rst_sync.v`)
-- Implements the async-assert / sync-deassert reset synchronizer [2] (Sec. 5.5).
-- With `FIFO_ASYNC=1, RESET_SYNC_EN=1`, either reset flushes both domains; release is synchronized locally. With `RESET_SYNC_EN=0`, external reset bridges must provide this coordinated flush and local synchronous release; independent one-sided resets are unsupported.
-- `wr_rst_busy` and `rd_rst_busy` mask `wr_accept`, `rd_accept`, and `valid`, and force `full = 1` / `empty = 1` during reset release so neither side can access half-reset pointers.
+The native FWFT adapter enforces `out_valid + skid_valid + ram_valid <= 2` and prefetches when a slot will be free after this edge. The AXI path holds the registered RAM output when both slots are occupied. It can issue another read on the edge that moves the response into the M slot. Both paths can sustain one read per clock with a continuous supply of data. The first transfer after an empty interval still takes pointer visibility and prefetch time.
 
-### 2.4 Synchronous Asymmetric Memory (`fifo_mem.v`)
-- Supports symmetric (`1:1`) and asymmetric (`1:2`, `2:1`, `1:4`, `4:1`, `1:8`, `8:1`) port ratios via `BANK_COUNT = GROUP_WIDTH / LANE_WIDTH` independent lane memories.
-- **True Block RAM Inference**: Write port (`always @(posedge wclk)`) and read port (`always @(posedge rclk)`) have no reset on the memory array or output register (`rdata_q`), allowing Vivado to cleanly map `MEM_TYPE = "BRAM"` (or `"AUTO"` when `TOTAL_BITS ≥ BRAM_THRESHOLD_BITS`) directly to `RAMB18E1` / `RAMB36E1` primitives, and `"LUTRAM"` to Distributed RAM (`RAM64M`/`RAM32M`) + slice FFs.
-- **Configurable Lane Ordering**: `FIRST_WORD_MSB = 1` matches Xilinx FIFO Generator PG057 and `asyn_fifo_20260802`; `FIRST_WORD_MSB = 0` provides LSB-first packing. For wide-to-narrow reads (`READ_RATIO > 1`), `rsub_q` is registered on `posedge rclk` alongside `rdata_q` so lane muxing aligns exactly with synchronous memory output data.
+At equal widths, a filled FWFT or AXI path holds up to `WRITE_DEPTH + 2` words (`DEPTH + 2` on AXI). With a stopped read clock the extra slots may never fill. For unequal widths, count prefetch slots in **read words** and account for when a whole RAM group becomes reusable.
 
-### 2.5 Zero-Bubble 2-Entry FWFT Adapter (`fifo_fwft_adapter.v`)
-- Converts the 1-cycle synchronous BRAM/LUT-RAM read path into 0-cycle First-Word-Fall-Through (`FWFT_MODE = 1`) without sacrificing BRAM inference or throughput.
-- Maintains 3 state flags (`out_valid`, `skid_valid`, `ram_valid`) with the strict invariant:
-  `adapter_occ = out_valid + skid_valid + ram_valid ≤ 2`
-- Issues a speculative prefetch (`core_rd_en = !core_empty && !rd_rst_busy && (next_occ < 2)`) whenever the 2-entry pipeline has room, sustaining 1 word/cycle continuous reads with zero bubbles.
-- Conserves total read-side word count exactly: `rd_data_count = core_rd_data_count + adapter_occ`.
-- As with Xilinx FIFO Generator FWFT mode (PG057), the 2-entry prefetch buffer adds `+2` read words of effective capacity (`WRITE_DEPTH + 2` for 1:1 width).
+### Width conversion and RAM
 
-### 2.6 Timing Constraints (`constraints/config_fifo_cdc.tcl`)
-- Rather than applying a blanket `set_false_path` between `wclk` and `rclk` (which allows unbounded routing skew across Gray-code bits and can break single-bit-change CDC assumptions), `config_fifo_cdc.tcl` applies:
-  - `set_max_delay -datapath_only` bounded to `min(T_wclk, T_rclk)` on `u_wptr_ctrl/wptr_reg* → u_sync_w2r/sync_pipe_reg[0]*` and `u_rptr_ctrl/rptr_reg* → u_sync_r2w/sync_pipe_reg[0]*`.
-  - `set_false_path` strictly scoped to the async reset clear pins (`u_*rst_sync/rst_pipe_reg*/CLR`) and the Gray-protected Distributed LUT-RAM array crossing (`u_mem/*G_LUTRAM.mem_reg* → u_mem/*G_LUTRAM.rdata_q_reg*`).
+- The wider word defines a group. The narrower word defines a lane. Supported write-to-read ratios are `1:1`, `1:2`, `2:1`, `1:4`, `4:1`, `1:8` and `8:1`. The group depth `WRITE_DEPTH / WRITE_RATIO` must be an integer power of two of at least four.
+- Narrow writes become readable as a group only after its last lane arrives. With narrow reads, only the last lane releases the group to the writer. `FIRST_WORD_MSB=1` puts the first lane at the high end. Setting it to zero reverses the order. `rsub_q` follows the registered RAM response.
+- `fifo_mem.v` leaves storage and read data registers unreset to support RAM inference. `MEM_TYPE="AUTO"` selects the block RAM branch at or above `BRAM_THRESHOLD_BITS` (default 4096 bits). AXI storage includes `TUSER`, `TLAST` and `TKEEP` as well as `TDATA`. Check the inferred primitives in the synthesis report.
 
----
+## 3. Counts and threshold timing
 
-## 3. Real-Hardware CDC Depth Margin Analysis
+`wr_data_count` counts write words in the write domain, including partial narrow writes. Prefetched words leave this count when the writer sees the read pointer advance. `rd_data_count` counts visible complete read words in the core plus occupied read slots for FWFT or AXI. A pending response can raise the count before the first output becomes valid. Asynchronous pointer synchronization delays each side's knowledge of the other.
 
-Textbook FIFO depth formulas [3] compute steady-state worst-case accumulation assuming **zero pointer synchronization latency**:
+| Parameter | Status timing |
+|---|---|
+| `HIGH_PERFORMANCE=0` (default) | The controllers use next pointers and next lane indices. Read slot occupancy is taken from the same sample. |
+| `HIGH_PERFORMANCE=1` | A register after peer pointer conversion delays `wr_data_count`, `almost_full` and `prog_full` by one write edge. It delays `rd_data_count`, `almost_empty` and `prog_empty` by one read edge. FWFT and AXI slot occupancy are delayed to match. |
 
-- Formula: `D_min = B - floor(B × T_wr_eff / T_rd_eff)` (where `B` is the worst-case burst length).
-- Examples: Case 1 (`80 → 50 MHz`, `B = 120`, 0 idle) yields `D_min = 45`; Case 5 (`30 → 50 MHz`, `B = 120`, 0 idle) and Case 7 (`30 → 30 MHz`) yield `D_min = 1`.
+The pipeline leaves `full`, `empty`, transfer acceptance, `wr_ack`, `valid`, overflow, underflow and payload timing unchanged. AXI exposes the counts and programmable flags. Its handshakes also retain their original timing. The AXI pending slot and M slot each clear according to their own reset.
 
-In real asynchronous FPGA hardware, pointer crossing incurs a finite **round-trip CDC + prefetch latency**:
-1. **Write-to-read visibility delay (`T_w2r`)**: `wptr` register + `SYNC_STAGES` flip-flops in `rclk` + synchronous BRAM/FWFT prefetch (for `Config_ip_fifo`, `~2 wclk + 4 rclk`; for Xilinx `fifo_generator` v13.2 BRAM FWFT, `~1–2 rclk` longer). During `T_w2r`, writes continue arriving before the first read can begin, adding `ceil(T_w2r / T_wr_eff)` words to peak occupancy.
-2. **Read-to-write space release delay (`T_r2w`)**: Even when `f_rclk ≥ f_wclk` (Cases 5 & 7), if `WRITE_DEPTH` is smaller than the in-flight words accumulated over `T_w2r + T_r2w`, `full` will transiently assert and stall the writer!
+`almost_full` asserts at or above `WRITE_DEPTH - 1`, and `almost_empty` at or below one read word. The programmable comparisons are inclusive (`>= PROG_FULL_THRESH`, `<= PROG_EMPTY_THRESH`). With pipelining enabled, the last write can assert `full` one edge before the count reaches depth. Budget that extra edge and upstream reaction time when choosing a threshold.
 
-Our UVM 1.2 & Vivado XSim measurements confirm this directly on both `Config_ip_fifo` and Xilinx `fifo_generator` v13.2:
-- **Case 5 (`30 → 50 MHz`, `D_min = 1`)**: `Config_ip_fifo` peaks at **4 words** (`Xilinx = 6 words`); at `WRITE_DEPTH = 4` the write side stalls due to `T_r2w` delay, whereas `WRITE_DEPTH = 16` achieves 0 stalls (the exact engineering reason Xilinx FIFO Generator sets minimum asynchronous depth to `16`).
-- **Case 1 (`80 → 50 MHz`, `D_min = 45`)**: `Config_ip_fifo` peaks at **50 words** (`Xilinx = 52 words`) — `+5` to `+7` words above textbook `45`, safely fitting in `WRITE_DEPTH = 64`.
-- **Practical Sizing Rule**: Always round up `D_min + ceil((T_w2r + T_r2w) / T_wr_eff)` to the next power of 2 (and at least `16` for dual-clock streaming).
+## 4. Pointer crossing and timing constraints
 
----
+Each controller registers a binary group address and its Gray encoding. With two clocks, only the Gray pointers cross through `fifo_cdc_sync` with `SYNC_STAGES >= 2`. The read controller compares the next read Gray code with the synchronized write code. The write controller compares its next Gray code with the synchronized read code after inverting the top two bits. A slower receiver may skip codes. Check one-bit transitions at the source. Single-clock mode compares the binary next pointers directly.
+
+For each asynchronous FIFO, define both clocks after synthesis and source [config_fifo_cdc.tcl](../constraints/config_fifo_cdc.tcl) in the core scope. Use `current_instance u_fifo` inside an AXI wrapper, then return to the parent scope to handle `u_mrst_sync` separately. [check_cdc.tcl](../bench/vivado/check_cdc.tcl) shows the standalone and nested cases. For other synchronizer lengths adapt its M bridge pin count to `SYNC_STAGES`.
+
+- Each registered Gray source to first synchronizer bit gets `set_max_delay -datapath_only`. Each entire direction gets one `set_bus_skew`. Both limits use `min(T_write, T_read)`. Check for clock group cuts or broader exceptions that override the intended paths.
+- The script scopes false paths to the matched reset synchronizer clear pins and protected LUTRAM array-to-read-register crossings. Recheck matches after hierarchy or RAM changes. Keep timing checks on the rest of the reset distribution.
+- `ASYNC_REG` and `SHREG_EXTRACT` guide implementation. Inspect synchronizer placement, reset-domain crossings, recovery/removal, setup and hold, and `report_bus_skew` after routing. Out-of-context checks exclude board I/O timing.
+
+Size the array for the worst burst and downstream stall, allowing for write-to-read visibility, prefetch, and the return trip of the read pointer. Even a faster reader may release space too late for a short FIFO. Sweep relative clock phase, stalls and reset recovery under the intended traffic profile before choosing a legal group depth.
+
+## 5. Reproducible checks
+
+Run from the repository root with Python 3. The first two rows use Icarus Verilog. Formal and mutation checks use Yosys or YoWASP Yosys.
+
+| Command | Checked scope and recorded result |
+|---|---|
+| `python scripts/run_matrix.py` | [224 configurations](../results/matrix_summary.txt) at group depth four. Each pair compares both status latencies. [check_fwft.py](../scripts/check_fwft.py) also explores a one-bit FWFT model with sampled reset. |
+| `python scripts/run_axis_reset.py` | [Eight configurations](../results/axis_reset_summary.txt) combine both clock modes, both pipeline settings and two or three synchronization stages. The [test](../tb/sweep/axis_reset_tb.sv) checks independent resets, stalls, order, capacity, throughput and status. |
+| `python scripts/run_formal.py` | [Temporal induction and reachability](../results/formal_summary.txt) cover the native asynchronous Standard and FWFT core with equal one-bit widths, depth four, LUTRAM, two synchronization stages, `HIGH_PERFORMANCE=0`, `RESET_SYNC_EN=0` and a common reset asserted initially. |
+| `python scripts/run_mutation.py` | [15 selected faults detected](../results/mutation_summary.txt) in temporary RTL copies. Each required a reachable SAT counterexample within 20 global samples. |
+| `vivado -mode batch -source bench/vivado/check_cdc.tcl` | [Three out-of-context synthesis checks](../results/cdc_summary.txt) verify the Gray path count, delay requirement and slack, and apply bus skew constraints. Inspect detailed reports in `build/cdc_reports/`. |
+
+Append `-tclargs route` to the Vivado command to run placement and routing. Review `*.route.rpt`, `*.skew.rpt` and `*.routed.rpt` together. The test uses example clock buffer locations. Repeat these checks in the complete design with the actual clocks and I/O constraints.
+
+The [formal harness](../tb/formal/async_fifo.svh) permits unrelated or simultaneous clock edges. It checks safety and data order under its stated assumptions. Other widths, the AXI wrapper, analog metastability and physical reset timing need separate verification. The [ModelSim sweep](../scripts/run_sweep.ps1) and [UVM suite](../scripts/run_uvm.ps1) provide additional traffic and flag tests.
+
+## 6. Legacy design notes
+
+Earlier `asyn_fifo/` variants motivated the full write guard, explicit parameter propagation and separate binary and Gray registers. `asyn_fifo_20260730/` and `asyn_fifo_20260802/` motivated synchronizer attributes, reset coordination, banked synchronous RAM, and matching the count and threshold samples. The former `sync_fifo/sync_fifo.v` interface is now covered by the shared single-clock configuration.
 
 ## References
 
-1. C. E. Cummings, *"Simulation and Synthesis Techniques for Asynchronous FIFO Design"*, SNUG San Jose, 2002 (Rev 1.2).
-2. C. E. Cummings, *"Clock Domain Crossing (CDC) Design & Verification Techniques Using SystemVerilog"*, SNUG Boston, 2008.
-3. P. Satish, *"FIFO Depth Calculation Made Easy"*, Hardware Design Application Note.
+1. C. E. Cummings, *Simulation and Synthesis Techniques for Asynchronous FIFO Design*, SNUG San Jose, 2002, Rev 1.2.
+2. C. E. Cummings, *Clock Domain Crossing (CDC) Design & Verification Techniques Using SystemVerilog*, SNUG Boston, 2008.
+3. P. Satish, *FIFO Depth Calculation Made Easy*, Hardware Design Application Note.
 4. AMD/Xilinx, *FIFO Generator v13.2 LogiCORE IP Product Guide (PG057)*.

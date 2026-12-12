@@ -21,7 +21,12 @@ module sweep_tb #(
     localparam int LANE_W     = (WRITE_WIDTH <= READ_WIDTH) ? WRITE_WIDTH : READ_WIDTH;
     localparam int WR_LANES   = WRITE_WIDTH / LANE_W;
     localparam int RD_LANES   = READ_WIDTH  / LANE_W;
-    localparam string MEM_STR = (USE_BRAM != 0) ? "BRAM" : "LUTRAM";
+    // Match the Verilog parameter with packed ASCII in mixed-language runs.
+    localparam [47:0] MEM_STR = (USE_BRAM != 0) ? "BRAM" : "LUTRAM";
+    initial begin
+        if (dut.USE_BRAM !== (USE_BRAM != 0))
+            $fatal(1, "Sweep memory selection does not match the DUT");
+    end
 
     bit wclk = 0, rclk = 0;
     always #5.0 wclk = ~wclk;

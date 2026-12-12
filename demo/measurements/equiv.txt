@@ -1,0 +1,1 @@
+PASS 112 BRAM/LUTRAM pairs, 7 ratios x sync/async x Std/FWFT x HP0/1 x reset bridge on/off

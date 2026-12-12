@@ -1,0 +1,22 @@
+Yosys 0.71 (git sha1 b4c586fd3, Release, Clang /workspace/YoWASP/yosys/wasi-sdk-33.0-x86_64-linux/share/cmake/../..//bin/clang++ 22.1.0)
+Unmodified controls, then single edits of temporary copies.
+KILLED requires a reachable SAT counterexample within 20 global clock samples.
+Elaboration errors, timeouts and survivors fail the run.
+PASS async FWFT_MODE=0 induction k=1, full/wrap/valid witness
+PASS async FWFT_MODE=1 induction k=1, full/wrap/valid witness
+KILLED  FWFT_MODE=0  fifo_wptr_ctrl      write through full
+KILLED  FWFT_MODE=0  fifo_rptr_ctrl      read through empty
+KILLED  FWFT_MODE=0  fifo_wptr_ctrl      binary write crossing
+KILLED  FWFT_MODE=0  fifo_rptr_ctrl      binary read crossing
+KILLED  FWFT_MODE=0  fifo_wptr_ctrl      wrong full compare
+KILLED  FWFT_MODE=0  fifo_rptr_ctrl      wrong empty compare
+KILLED  FWFT_MODE=0  fifo_cdc_sync       short CDC chain
+KILLED  FWFT_MODE=0  config_fifo         wrong write address
+KILLED  FWFT_MODE=0  config_fifo         wrong read address
+KILLED  FWFT_MODE=0  config_fifo         corrupt storage
+KILLED  FWFT_MODE=0  fifo_rptr_ctrl      early read valid
+KILLED  FWFT_MODE=1  fifo_fwft_adapter   over-prefetch
+KILLED  FWFT_MODE=1  fifo_fwft_adapter   wrong skid word
+KILLED  FWFT_MODE=1  fifo_fwft_adapter   lose pending word
+KILLED  FWFT_MODE=1  config_fifo         ignore partial occupancy
+PASS  15/15 selected mutations detected

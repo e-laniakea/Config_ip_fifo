@@ -1,0 +1,4 @@
+top_depth,bits_per_direction,skew_limit_ns,w2r_ns,r2w_ns,wns_ns,whs_ns,CDC-6,CDC-15
+config_fifo_64,7,7,1.028,1.174,1.857,0.096,2,32
+config_fifo_axis_64,7,7,0.655,0.750,2.858,0.108,2,38
+config_fifo_axis_512,10,7,0.894,1.279,2.216,0.090,2,0

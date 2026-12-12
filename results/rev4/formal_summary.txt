@@ -1,0 +1,7 @@
+Yosys 0.71 (git sha1 b4c586fd3, Release, Clang /workspace/YoWASP/yosys/wasi-sdk-33.0-x86_64-linux/share/cmake/../..//bin/clang++ 22.1.0)
+SAT temporal induction, clk2fflogic. Arbitrary wclk/rclk including simultaneous edges.
+config_fifo: 1-bit symmetric, depth 4, LUTRAM, 2 CDC stages, HIGH_PERFORMANCE=0.
+RESET_SYNC_EN=0, common reset asserted initially. Digital model only.
+Gray, local progress, pointer distance, safety, flags, RAM order and FWFT queue.
+PASS async FWFT_MODE=0 induction k=1, full/wrap/valid witness
+PASS async FWFT_MODE=1 induction k=1, full/wrap/valid witness

@@ -8,7 +8,7 @@ set repo_root  [file normalize [file join $script_dir ".." ".."]]
 set sim_proj   [file join $repo_root "build" "vivado_sim"]
 set csv_out    [file join $repo_root "build" "xfifo_depth_metrics.csv"]
 
-file delete -force $sim_proj
+set csv_temp "$csv_out.[pid].[clock seconds].part"
 create_project -force xfifo_sim $sim_proj -part xc7a35tcpg236-1
 
 foreach d {16 32 64 128} {
@@ -34,9 +34,17 @@ foreach d {16 32 64 128} {
 add_files -fileset sim_1 [file join $script_dir "xfifo_tb.sv"]
 set_property top xfifo_tb [get_filesets sim_1]
 set_property -name {xsim.simulate.runtime} -value {all} -objects [get_filesets sim_1]
-set_property -name {xsim.simulate.xsim.more_options} -value "-testplusarg METRICS_FILE=$csv_out" -objects [get_filesets sim_1]
+set_property -name {xsim.simulate.xsim.more_options} -value "-testplusarg METRICS_FILE=$csv_temp" -objects [get_filesets sim_1]
 
 launch_simulation
 close_sim -force
 close_project
+set transcript_file [file join $sim_proj xfifo_sim.sim sim_1 behav xsim simulate.log]
+set fd [open $transcript_file r]
+set log [read $fd]
+close $fd
+if {![string match "*ALL 8 XILINX FIFO GENERATOR PDF CASES PASSED*" $log] || ![file exists $csv_temp]} {
+    error "Xilinx simulation did not produce a fresh passing benchmark"
+}
+file rename -force $csv_temp $csv_out
 puts "XFIFO_SIM_DONE: $csv_out"

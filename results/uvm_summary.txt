@@ -1,0 +1,78 @@
+Config FIFO UVM 1.2 regression | ModelSim SE-64 10.5 | 2026-12-12
+
+PASS 17/17 cases with HIGH_PERFORMANCE=0 and 17/17 with HIGH_PERFORMANCE=1.
+All 34 runs finished with UVM_ERROR=0 and UVM_FATAL=0. Both settings produced
+the same counts, coverage values and eight depth benchmark rows. Each suite
+accepted 3630 writes and 3598 reads. The two stress tests each discard 16 words at
+the intentional reset. All other data is checked in FIFO order.
+
+F is FWFT_MODE. Mem/B gives the requested MEM_TYPE and elaborated DUT USE_BRAM.
+WR and RD count handshakes on their own rising clock edges, outside reset and
+reset busy. Same counts coincident accepted writes and reads at the same
+simulation timestamp (1 ps precision). WWR bits indicate a write-side logical
+wrap, read-side logical wrap and checked recovery after a mid-stream reset.
+A logical wrap is a full depth of accepted words in that domain since reset.
+
+Test       W/R  Depth  F   Mem/B   WR   RD  Same  WWR     Wr%     Rd%   Evt%   Avg%
+asym    256/32     32  0  AUTO/1   96  768     4  110   87.50   87.50  75.00  83.33
+asym    256/32     32  1  AUTO/1   96  768     3  110   87.50   87.50  75.00  83.33
+asym    32/256    256  0  AUTO/1  768   96     9  110   87.50   87.50  75.00  83.33
+asym    32/256    256  1  AUTO/1  768   96     9  110   62.50   87.50  75.00  75.00
+Case1    32/32     64  0  AUTO/0  120  120     0  110   62.50   87.50  50.00  66.67
+Case1    32/32     64  1  BRAM/1  120  120     0  110   62.50   87.50  50.00  66.67
+Case10   32/32    128  1  BRAM/1  100  100     0  000   50.00   87.50   0.00  45.83
+Case3    32/32    128  1  BRAM/1  120  120     0  000   50.00   87.50   0.00  45.83
+Case5    32/32     16  1  BRAM/1  120  120     0  110   50.00   75.00  50.00  58.33
+Case6    32/32     32  1  BRAM/1  120  120     0  110   50.00   87.50  50.00  62.50
+Case7    32/32     16  1  BRAM/1  120  120     0  110   50.00   87.50  50.00  62.50
+Case8    32/32     64  1  BRAM/1  120  120     0  110   62.50   87.50  50.00  66.67
+Case9    32/32     64  1  BRAM/1  160  160     0  110   50.00   87.50  50.00  62.50
+Flags    32/32     32  0  AUTO/0  208  192     0  111  100.00  100.00  75.00  91.67
+Flags    32/32     32  1  AUTO/0  210  194     0  111  100.00  100.00  75.00  91.67
+sync     32/32     32  0  AUTO/0  192  192   159  110   87.50   87.50  75.00  83.33
+sync     32/32     32  1  AUTO/0  192  192   157  110   62.50   87.50  75.00  75.00
+
+Wr% and Rd% cover low/high states of full or empty, almost, programmable
+and overflow or underflow. Evt% covers both logical wraps, simultaneous
+acceptance and reset recovery. Avg% is the mean of those three covergroups.
+Each row is per test. Coverage figures do not measure RTL code coverage.
+
+Both 32-bit asynchronous Flags tests reached 91.67% (100%, 100%, 75%).
+The 10 ns write clock and 14.3 ns read clock with 2.7 ns phase offset had
+no coincident accepted edges. The synchronous tests observed 159 and 157.
+Each Flags test rejected two writes on full and two reads on empty, checked
+the corresponding pulses, wrapped both logical pointers, flushed 16 queued
+writes on reset and verified the recovered data. The depth-32 FWFT case
+held 34 words including two prefetched words.
+
+Depth benchmark, async 32-bit FWFT, SYNC_STAGES=2, MEM_TYPE=BRAM
+All eight cases had zero full stalls. First_ns and Burst_ns measure the
+first accepted write to the first and last accepted read respectively.
+They include clock phase and reader scheduling. Case10 deliberately pauses
+the reader for 300 cycles. Clock generation starts after UVM configures both
+periods and phase. Peak records outstanding words in the reference queue.
+In Standard-mode diagnostic logs outside this table the queue includes any
+read awaiting its valid response, so its peak can exceed physical RAM depth.
+
+Test    PDF_min  Depth  Peak  First_ns  Burst_ns   WR   RD
+Case1        45     64    50   104.250  2484.250  120  120
+Case3        83    128    84   105.250  9625.250  120  120
+Case5         1     16     4   111.657  4071.657  120  120
+Case6        20     32    22   109.157  9629.157  120  120
+Case7         1     16     6   178.370  4145.116  120  120
+Case8        60     64    61   106.300  9626.300  120  120
+Case9        32     64    36    53.700  2023.700  160  160
+Case10       75    128    75  2987.100  4017.100  100  100
+
+Supplementary fault injection in temporary copies of Case1, BRAM, FWFT
+A flipped output bit, an unknown output bit and full held high each failed
+with nonzero script exit status and no PASS marker. The last fault triggered
+the testbench watchdog after 1 ms of simulation time.
+
+PowerShell replay from the FIFO project root
+./scripts/run_uvm.ps1 -TestName ALL
+./scripts/run_uvm.ps1 -TestName ALL -HighPerformance 1 -MetricsFile build/uvm_depth_metrics_hp.csv
+Compare-Object (Get-Content build/uvm_depth_metrics.csv) (Get-Content build/uvm_depth_metrics_hp.csv)
+
+The first command writes build/uvm_depth_metrics.csv. Logs share filenames
+across runs. Use separate work directories to retain both sets of logs.

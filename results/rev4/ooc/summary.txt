@@ -1,0 +1,2 @@
+PASS OOC pack 32 to 64 FWFT HP1, unpack 64 to 32 Standard HP0, write 100 MHz, read 125 MHz
+RAMB36=4 WNS=1.465 WHS=0.069. Four 11-bit Gray buses, 8 ns path bound.

@@ -1,0 +1,196 @@
+Model Technology ModelSim SE-64 vlog 10.5 Compiler 2016.02 Feb 13 2016
+Start time: 21:11:16 on Dec 12,2026
+-- Compiling module config_fifo
+-- Compiling module config_fifo_axis
+-- Compiling module fifo_cdc_sync
+-- Compiling module fifo_fwft_adapter
+-- Compiling module fifo_mem
+-- Compiling module fifo_rptr_ctrl
+-- Compiling module fifo_rst_sync
+-- Compiling module fifo_wptr_ctrl
+
+Top level modules:
+	config_fifo_axis
+End time: 21:11:16 on Dec 12,2026, Elapsed time: 0:00:00
+Errors: 0, Warnings: 0
+Model Technology ModelSim SE-64 vlog 10.5 Compiler 2016.02 Feb 13 2016
+Start time: 21:11:16 on Dec 12,2026
+vlog -sv -work build/msim "+define+UVM_NO_DPI" "+incdir+C:\modeltech64_10.5/verilog_src/uvm-1.2/src" C:\modeltech64_10.5/verilog_src/uvm-1.2/src/uvm_pkg.sv tb/uvm/fifo_if.sv tb/uvm/fifo_uvm_pkg.sv tb/uvm/uvm_tb_top.sv
+-- Compiling package uvm_pkg (uvm-1.2 Built-in)
+-- Compiling interface fifo_if
+-- Importing package uvm_pkg (uvm-1.2 Built-in)
+-- Compiling package fifo_uvm_pkg
+-- Compiling module uvm_tb_top
+-- Importing package fifo_uvm_pkg
+
+Top level modules:
+	uvm_tb_top
+End time: 21:11:17 on Dec 12,2026, Elapsed time: 0:00:01
+Errors: 0, Warnings: 0
+PASS [fifo_pdf_case1_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2993000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2993000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2993000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case1_80to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=45 | PeakLiveOcc=50 (Depth=64) | FirstLat=104.25 ns | BurstDur=2484.25 ns
+PASS [fifo_pdf_case3_test] (Async=1 W=32->32 D=128 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10134000: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=0.00% total=45.83%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10134000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=0 rd_wrap=0 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10134000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case3_80to50MHz_Duty50_25 | WR=120 RD=120 | PDF_Min=83 | PeakLiveOcc=84 (Depth=128) | FirstLat=105.25 ns | BurstDur=9625.25 ns
+PASS [fifo_pdf_case5_test] (Async=1 W=32->32 D=16 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 4795000: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=75.00% events=50.00% total=58.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 4795000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 4795000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case5_30to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=1 | PeakLiveOcc=4 (Depth=16) | FirstLat=111.66 ns | BurstDur=4071.66 ns
+PASS [fifo_pdf_case6_test] (Async=1 W=32->32 D=32 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10352500: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10352500: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10352500: uvm_test_top.env.sb [SB_SUMMARY] Case=Case6_30to50MHz_Idle1_3 | WR=120 RD=120 | PDF_Min=20 | PeakLiveOcc=22 (Depth=32) | FirstLat=109.16 ns | BurstDur=9629.16 ns
+PASS [fifo_pdf_case7_test] (Async=1 W=32->32 D=16 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5095135: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5095135: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5095135: uvm_test_top.env.sb [SB_SUMMARY] Case=Case7_30to30MHz_PhaseShift | WR=120 RD=120 | PDF_Min=1 | PeakLiveOcc=6 (Depth=16) | FirstLat=178.37 ns | BurstDur=4145.12 ns
+PASS [fifo_pdf_case8_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10196300: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10196300: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10196300: uvm_test_top.env.sb [SB_SUMMARY] Case=Case8_50to50MHz_Idle1_3 | WR=120 RD=120 | PDF_Min=60 | PeakLiveOcc=61 (Depth=64) | FirstLat=106.30 ns | BurstDur=9626.30 ns
+PASS [fifo_pdf_case9_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2308700: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2308700: uvm_test_top.env.cov [EVENTS] accepted_wr=160 accepted_rd=160 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2308700: uvm_test_top.env.sb [SB_SUMMARY] Case=Case9_100MHz_Burst160_8of10 | WR=160 RD=160 | PDF_Min=32 | PeakLiveOcc=36 (Depth=64) | FirstLat=53.70 ns | BurstDur=2023.70 ns
+PASS [fifo_pdf_case10_test] (Async=1 W=32->32 D=128 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 4597100: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=0.00% total=45.83%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 4597100: uvm_test_top.env.cov [EVENTS] accepted_wr=100 accepted_rd=100 coincident=0 wr_wrap=0 rd_wrap=0 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 4597100: uvm_test_top.env.sb [SB_SUMMARY] Case=Case10_25to100MHz_25pctWin | WR=100 RD=100 | PDF_Min=75 | PeakLiveOcc=75 (Depth=128) | FirstLat=2987.10 ns | BurstDur=4017.10 ns
+PASS [fifo_pdf_case1_test] (Async=1 W=32->32 D=64 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2953000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2953000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2953000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case1_80to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=45 | PeakLiveOcc=49 (Depth=64) | FirstLat=84.25 ns | BurstDur=2464.25 ns
+PASS [fifo_stress_flags_test] (Async=1 W=32->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5386650: uvm_test_top.env.cov [COV] Coverage: wr=100.00% rd=100.00% events=75.00% total=91.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5386650: uvm_test_top.env.cov [EVENTS] accepted_wr=210 accepted_rd=194 coincident=0 wr_wrap=1 rd_wrap=1 recovered=1
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5386650: uvm_test_top.env.sb [SB_SUMMARY] Case=Stress_Flags_Ovf_Udf_Reset | WR=210 RD=194 | PDF_Min=0 | PeakLiveOcc=34 (Depth=32) | FirstLat=1420.85 ns | BurstDur=4938.65 ns
+PASS [fifo_stress_flags_test] (Async=1 W=32->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5215050: uvm_test_top.env.cov [COV] Coverage: wr=100.00% rd=100.00% events=75.00% total=91.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5215050: uvm_test_top.env.cov [EVENTS] accepted_wr=208 accepted_rd=192 coincident=0 wr_wrap=1 rd_wrap=1 recovered=1
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5215050: uvm_test_top.env.sb [SB_SUMMARY] Case=Stress_Flags_Ovf_Udf_Reset | WR=208 RD=192 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=1363.65 ns | BurstDur=4781.35 ns
+PASS [fifo_asym_test] (Async=1 W=32->256 D=256 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 8703000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=75.00% total=75.00%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 8703000: uvm_test_top.env.cov [EVENTS] accepted_wr=768 accepted_rd=96 coincident=9 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 8703000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_32to256_FWFT1 | WR=768 RD=96 | PDF_Min=0 | PeakLiveOcc=256 (Depth=256) | FirstLat=2646.00 ns | BurstDur=8358.00 ns
+PASS [fifo_asym_test] (Async=1 W=32->256 D=256 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 8675000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 8675000: uvm_test_top.env.cov [EVENTS] accepted_wr=768 accepted_rd=96 coincident=9 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 8675000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_32to256_FWFT0 | WR=768 RD=96 | PDF_Min=0 | PeakLiveOcc=256 (Depth=256) | FirstLat=2660.00 ns | BurstDur=8344.00 ns
+PASS [fifo_asym_test] (Async=1 W=256->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 11643000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 11643000: uvm_test_top.env.cov [EVENTS] accepted_wr=96 accepted_rd=768 coincident=3 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 11643000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_256to32_FWFT1 | WR=96 RD=768 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=406.00 ns | BurstDur=11298.00 ns
+PASS [fifo_asym_test] (Async=1 W=256->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 11615000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 11615000: uvm_test_top.env.cov [EVENTS] accepted_wr=96 accepted_rd=768 coincident=4 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 11615000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_256to32_FWFT0 | WR=96 RD=768 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=420.00 ns | BurstDur=11284.00 ns
+PASS [fifo_sync_test] (Async=0 W=32->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2605000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=75.00% total=75.00%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2605000: uvm_test_top.env.cov [EVENTS] accepted_wr=192 accepted_rd=192 coincident=157 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2605000: uvm_test_top.env.sb [SB_SUMMARY] Case=SyncMode_FWFT1 | WR=192 RD=192 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=30.00 ns | BurstDur=2340.00 ns
+PASS [fifo_sync_test] (Async=0 W=32->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=0)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2585000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2585000: uvm_test_top.env.cov [EVENTS] accepted_wr=192 accepted_rd=192 coincident=159 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2585000: uvm_test_top.env.sb [SB_SUMMARY] Case=SyncMode_FWFT0 | WR=192 RD=192 | PDF_Min=0 | PeakLiveOcc=33 (Depth=32) | FirstLat=20.00 ns | BurstDur=2330.00 ns
+ALL 17 UVM 1.2 TESTCASES PASSED
+Model Technology ModelSim SE-64 vlog 10.5 Compiler 2016.02 Feb 13 2016
+Start time: 21:12:54 on Dec 12,2026
+-- Compiling module config_fifo
+-- Compiling module config_fifo_axis
+-- Compiling module fifo_cdc_sync
+-- Compiling module fifo_fwft_adapter
+-- Compiling module fifo_mem
+-- Compiling module fifo_rptr_ctrl
+-- Compiling module fifo_rst_sync
+-- Compiling module fifo_wptr_ctrl
+
+Top level modules:
+	config_fifo_axis
+End time: 21:12:54 on Dec 12,2026, Elapsed time: 0:00:00
+Errors: 0, Warnings: 0
+Model Technology ModelSim SE-64 vlog 10.5 Compiler 2016.02 Feb 13 2016
+Start time: 21:12:54 on Dec 12,2026
+vlog -sv -work build/msim "+define+UVM_NO_DPI" "+incdir+C:\modeltech64_10.5/verilog_src/uvm-1.2/src" C:\modeltech64_10.5/verilog_src/uvm-1.2/src/uvm_pkg.sv tb/uvm/fifo_if.sv tb/uvm/fifo_uvm_pkg.sv tb/uvm/uvm_tb_top.sv
+-- Compiling package uvm_pkg (uvm-1.2 Built-in)
+-- Compiling interface fifo_if
+-- Importing package uvm_pkg (uvm-1.2 Built-in)
+-- Compiling package fifo_uvm_pkg
+-- Compiling module uvm_tb_top
+-- Importing package fifo_uvm_pkg
+
+Top level modules:
+	uvm_tb_top
+End time: 21:12:55 on Dec 12,2026, Elapsed time: 0:00:01
+Errors: 0, Warnings: 0
+PASS [fifo_pdf_case1_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2993000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2993000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2993000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case1_80to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=45 | PeakLiveOcc=50 (Depth=64) | FirstLat=104.25 ns | BurstDur=2484.25 ns
+PASS [fifo_pdf_case3_test] (Async=1 W=32->32 D=128 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10134000: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=0.00% total=45.83%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10134000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=0 rd_wrap=0 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10134000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case3_80to50MHz_Duty50_25 | WR=120 RD=120 | PDF_Min=83 | PeakLiveOcc=84 (Depth=128) | FirstLat=105.25 ns | BurstDur=9625.25 ns
+PASS [fifo_pdf_case5_test] (Async=1 W=32->32 D=16 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 4795000: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=75.00% events=50.00% total=58.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 4795000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 4795000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case5_30to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=1 | PeakLiveOcc=4 (Depth=16) | FirstLat=111.66 ns | BurstDur=4071.66 ns
+PASS [fifo_pdf_case6_test] (Async=1 W=32->32 D=32 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10352500: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10352500: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10352500: uvm_test_top.env.sb [SB_SUMMARY] Case=Case6_30to50MHz_Idle1_3 | WR=120 RD=120 | PDF_Min=20 | PeakLiveOcc=22 (Depth=32) | FirstLat=109.16 ns | BurstDur=9629.16 ns
+PASS [fifo_pdf_case7_test] (Async=1 W=32->32 D=16 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5095135: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5095135: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5095135: uvm_test_top.env.sb [SB_SUMMARY] Case=Case7_30to30MHz_PhaseShift | WR=120 RD=120 | PDF_Min=1 | PeakLiveOcc=6 (Depth=16) | FirstLat=178.37 ns | BurstDur=4145.12 ns
+PASS [fifo_pdf_case8_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 10196300: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 10196300: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 10196300: uvm_test_top.env.sb [SB_SUMMARY] Case=Case8_50to50MHz_Idle1_3 | WR=120 RD=120 | PDF_Min=60 | PeakLiveOcc=61 (Depth=64) | FirstLat=106.30 ns | BurstDur=9626.30 ns
+PASS [fifo_pdf_case9_test] (Async=1 W=32->32 D=64 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2308700: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=50.00% total=62.50%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2308700: uvm_test_top.env.cov [EVENTS] accepted_wr=160 accepted_rd=160 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2308700: uvm_test_top.env.sb [SB_SUMMARY] Case=Case9_100MHz_Burst160_8of10 | WR=160 RD=160 | PDF_Min=32 | PeakLiveOcc=36 (Depth=64) | FirstLat=53.70 ns | BurstDur=2023.70 ns
+PASS [fifo_pdf_case10_test] (Async=1 W=32->32 D=128 FWFT=1 MEM_TYPE=BRAM HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 4597100: uvm_test_top.env.cov [COV] Coverage: wr=50.00% rd=87.50% events=0.00% total=45.83%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 4597100: uvm_test_top.env.cov [EVENTS] accepted_wr=100 accepted_rd=100 coincident=0 wr_wrap=0 rd_wrap=0 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 4597100: uvm_test_top.env.sb [SB_SUMMARY] Case=Case10_25to100MHz_25pctWin | WR=100 RD=100 | PDF_Min=75 | PeakLiveOcc=75 (Depth=128) | FirstLat=2987.10 ns | BurstDur=4017.10 ns
+PASS [fifo_pdf_case1_test] (Async=1 W=32->32 D=64 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2953000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=50.00% total=66.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2953000: uvm_test_top.env.cov [EVENTS] accepted_wr=120 accepted_rd=120 coincident=0 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2953000: uvm_test_top.env.sb [SB_SUMMARY] Case=Case1_80to50MHz_NoIdle | WR=120 RD=120 | PDF_Min=45 | PeakLiveOcc=49 (Depth=64) | FirstLat=84.25 ns | BurstDur=2464.25 ns
+PASS [fifo_stress_flags_test] (Async=1 W=32->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5386650: uvm_test_top.env.cov [COV] Coverage: wr=100.00% rd=100.00% events=75.00% total=91.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5386650: uvm_test_top.env.cov [EVENTS] accepted_wr=210 accepted_rd=194 coincident=0 wr_wrap=1 rd_wrap=1 recovered=1
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5386650: uvm_test_top.env.sb [SB_SUMMARY] Case=Stress_Flags_Ovf_Udf_Reset | WR=210 RD=194 | PDF_Min=0 | PeakLiveOcc=34 (Depth=32) | FirstLat=1420.85 ns | BurstDur=4938.65 ns
+PASS [fifo_stress_flags_test] (Async=1 W=32->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 5215050: uvm_test_top.env.cov [COV] Coverage: wr=100.00% rd=100.00% events=75.00% total=91.67%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 5215050: uvm_test_top.env.cov [EVENTS] accepted_wr=208 accepted_rd=192 coincident=0 wr_wrap=1 rd_wrap=1 recovered=1
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 5215050: uvm_test_top.env.sb [SB_SUMMARY] Case=Stress_Flags_Ovf_Udf_Reset | WR=208 RD=192 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=1363.65 ns | BurstDur=4781.35 ns
+PASS [fifo_asym_test] (Async=1 W=32->256 D=256 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 8703000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=75.00% total=75.00%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 8703000: uvm_test_top.env.cov [EVENTS] accepted_wr=768 accepted_rd=96 coincident=9 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 8703000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_32to256_FWFT1 | WR=768 RD=96 | PDF_Min=0 | PeakLiveOcc=256 (Depth=256) | FirstLat=2646.00 ns | BurstDur=8358.00 ns
+PASS [fifo_asym_test] (Async=1 W=32->256 D=256 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 8675000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 8675000: uvm_test_top.env.cov [EVENTS] accepted_wr=768 accepted_rd=96 coincident=9 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 8675000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_32to256_FWFT0 | WR=768 RD=96 | PDF_Min=0 | PeakLiveOcc=256 (Depth=256) | FirstLat=2660.00 ns | BurstDur=8344.00 ns
+PASS [fifo_asym_test] (Async=1 W=256->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 11643000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 11643000: uvm_test_top.env.cov [EVENTS] accepted_wr=96 accepted_rd=768 coincident=3 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 11643000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_256to32_FWFT1 | WR=96 RD=768 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=406.00 ns | BurstDur=11298.00 ns
+PASS [fifo_asym_test] (Async=1 W=256->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 11615000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 11615000: uvm_test_top.env.cov [EVENTS] accepted_wr=96 accepted_rd=768 coincident=4 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 11615000: uvm_test_top.env.sb [SB_SUMMARY] Case=Asym_256to32_FWFT0 | WR=96 RD=768 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=420.00 ns | BurstDur=11284.00 ns
+PASS [fifo_sync_test] (Async=0 W=32->32 D=32 FWFT=1 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2605000: uvm_test_top.env.cov [COV] Coverage: wr=62.50% rd=87.50% events=75.00% total=75.00%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2605000: uvm_test_top.env.cov [EVENTS] accepted_wr=192 accepted_rd=192 coincident=157 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2605000: uvm_test_top.env.sb [SB_SUMMARY] Case=SyncMode_FWFT1 | WR=192 RD=192 | PDF_Min=0 | PeakLiveOcc=32 (Depth=32) | FirstLat=30.00 ns | BurstDur=2340.00 ns
+PASS [fifo_sync_test] (Async=0 W=32->32 D=32 FWFT=0 MEM_TYPE=AUTO HIGH_PERFORMANCE=1)
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(661) @ 2585000: uvm_test_top.env.cov [COV] Coverage: wr=87.50% rd=87.50% events=75.00% total=83.33%
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(663) @ 2585000: uvm_test_top.env.cov [EVENTS] accepted_wr=192 accepted_rd=192 coincident=159 wr_wrap=1 rd_wrap=1 recovered=0
+  # UVM_INFO tb/uvm/fifo_uvm_pkg.sv(515) @ 2585000: uvm_test_top.env.sb [SB_SUMMARY] Case=SyncMode_FWFT0 | WR=192 RD=192 | PDF_Min=0 | PeakLiveOcc=33 (Depth=32) | FirstLat=20.00 ns | BurstDur=2330.00 ns
+ALL 17 UVM 1.2 TESTCASES PASSED

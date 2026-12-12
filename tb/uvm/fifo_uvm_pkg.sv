@@ -407,6 +407,7 @@ package fifo_uvm_pkg;
         `uvm_component_utils(fifo_scoreboard)
         uvm_analysis_imp_wr #(fifo_wr_item, fifo_scoreboard) imp_wr;
         uvm_analysis_imp_rd #(fifo_rd_item, fifo_scoreboard) imp_rd;
+        uvm_analysis_port #(fifo_rd_item) verified_ap;
         fifo_cfg cfg;
 
         // Narrow-lane FIFO queue for exact symmetric & asymmetric comparison
@@ -428,6 +429,7 @@ package fifo_uvm_pkg;
             super.new(name, parent);
             imp_wr = new("imp_wr", this);
             imp_rd = new("imp_rd", this);
+            verified_ap = new("verified_ap", this);
         endfunction
 
         function void build_phase(uvm_phase phase);
@@ -459,7 +461,7 @@ package fifo_uvm_pkg;
                 lane_q.push_back(lane_val);
             end
             wr_words++;
-            live_wr_occ = lane_q.size() / wr_lanes;
+            live_wr_occ = (lane_q.size() + wr_lanes - 1) / wr_lanes;
             if (live_wr_occ > peak_live_occ) peak_live_occ = live_wr_occ;
         endfunction
 
@@ -490,10 +492,12 @@ package fifo_uvm_pkg;
 
             if (act_word !== exp_word) begin
                 `uvm_error("SB", $sformatf("Data mismatch at read word %0d: got 0x%0h expected 0x%0h", rd_words, act_word, exp_word))
+            end else begin
+                verified_ap.write(t);
             end
 
             rd_words++;
-            live_wr_occ = lane_q.size() / wr_lanes;
+            live_wr_occ = (lane_q.size() + wr_lanes - 1) / wr_lanes;
         endfunction
 
         function void report_phase(uvm_phase phase);
@@ -510,6 +514,12 @@ package fifo_uvm_pkg;
                 cfg.case_name, wr_words, rd_words, cfg.pdf_min_depth, peak_live_occ, cfg.WRITE_DEPTH,
                 first_lat_ns, burst_dur_ns), UVM_LOW)
 
+        endfunction
+
+        // Called by the test after all end-of-test checks have passed.
+        function void save_metrics();
+            real first_lat_ns = first_rd_ns - first_wr_ns;
+            real burst_dur_ns = last_rd_ns - first_wr_ns;
             if (cfg.metrics_file != "") begin
                 int fd = $fopen(cfg.metrics_file, "a");
                 if (fd) begin
@@ -517,7 +527,7 @@ package fifo_uvm_pkg;
                               cfg.case_name, cfg.pdf_min_depth, cfg.WRITE_DEPTH, peak_live_occ,
                               first_lat_ns, burst_dur_ns, wr_words, rd_words);
                     $fclose(fd);
-                end
+                end else `uvm_error("IO", $sformatf("Cannot append to %s", cfg.metrics_file))
             end
         endfunction
     endclass
@@ -533,6 +543,11 @@ package fifo_uvm_pkg;
         bit cov_full, cov_afull, cov_pfull, cov_ovf;
         bit cov_empty, cov_aempty, cov_pempty, cov_udf;
         bit cov_sim_rw, cov_rst_rec;
+        bit cov_wr_wrap, cov_rd_wrap, recovery_pending;
+        int wr_accepted, rd_accepted, same_time_rw;
+        int wr_pos, rd_pos;
+        realtime last_wr_ns = -1.0, last_rd_ns = -1.0;
+        uvm_analysis_imp_rd #(fifo_rd_item, fifo_coverage) verified_imp;
 
         covergroup cg_wr;
             cp_full:  coverpoint cov_full  { bins lo = {0}; bins hi = {1}; }
@@ -551,6 +566,8 @@ package fifo_uvm_pkg;
         covergroup cg_events;
             cp_sim_rw:  coverpoint cov_sim_rw  { bins hit = {1}; }
             cp_rst_rec: coverpoint cov_rst_rec { bins hit = {1}; }
+            cp_wr_wrap: coverpoint cov_wr_wrap { bins hit = {1}; }
+            cp_rd_wrap: coverpoint cov_rd_wrap { bins hit = {1}; }
         endgroup
 
         function new(string name, uvm_component parent);
@@ -558,6 +575,7 @@ package fifo_uvm_pkg;
             cg_wr     = new();
             cg_rd     = new();
             cg_events = new();
+            verified_imp = new("verified_imp", this);
         endfunction
 
         function void build_phase(uvm_phase phase);
@@ -568,8 +586,39 @@ package fifo_uvm_pkg;
                 `uvm_fatal("CFG", "fifo_coverage missing cfg")
         endfunction
 
-        function void mark_reset_recovery();
-            cov_rst_rec = 1'b1;
+        // Only a matched read after a mid-stream reset proves recovery.
+        function void write_rd(fifo_rd_item t);
+            if (recovery_pending) begin
+                recovery_pending = 1'b0;
+                cov_rst_rec = 1'b1;
+                cg_events.sample();
+            end
+        endfunction
+
+        // Match exact timestamps after both domains have accepted a transfer.
+        // Use realtime to preserve sub-ns offsets between asynchronous clocks.
+        function void note_accept(bit is_write);
+            if (is_write) begin
+                last_wr_ns = $realtime;
+                wr_accepted++;
+                wr_pos++;
+                if (wr_pos == cfg.WRITE_DEPTH) begin
+                    wr_pos = 0;
+                    cov_wr_wrap = 1'b1;
+                end
+            end else begin
+                last_rd_ns = $realtime;
+                rd_accepted++;
+                rd_pos++;
+                if (rd_pos == cfg.READ_DEPTH) begin
+                    rd_pos = 0;
+                    cov_rd_wrap = 1'b1;
+                end
+            end
+            if (last_wr_ns == last_rd_ns) begin
+                same_time_rw++;
+                cov_sim_rw = 1'b1;
+            end
             cg_events.sample();
         endfunction
 
@@ -577,25 +626,30 @@ package fifo_uvm_pkg;
             fork
                 forever begin
                     @(posedge vif.wclk);
-                    if (!vif.wrst_n || vif.wr_rst_busy) continue;
+                    if (!vif.wrst_n || vif.wr_rst_busy) begin
+                        wr_pos = 0;
+                        continue;
+                    end
                     cov_full  = vif.full;
                     cov_afull = vif.almost_full;
                     cov_pfull = vif.prog_full;
                     cov_ovf   = vif.overflow;
                     cg_wr.sample();
-                    if (vif.wr_en && !vif.full && vif.rd_en && !vif.empty) begin
-                        cov_sim_rw = 1'b1;
-                        cg_events.sample();
-                    end
+                    if (vif.wr_en && !vif.full) note_accept(1'b1);
                 end
                 forever begin
                     @(posedge vif.rclk);
-                    if (!vif.rrst_n || vif.rd_rst_busy) continue;
+                    if (!vif.rrst_n || vif.rd_rst_busy) begin
+                        rd_pos = 0;
+                        if (rd_accepted > 0) recovery_pending = 1'b1;
+                        continue;
+                    end
                     cov_empty  = vif.empty;
                     cov_aempty = vif.almost_empty;
                     cov_pempty = vif.prog_empty;
                     cov_udf    = vif.underflow;
                     cg_rd.sample();
+                    if (vif.rd_en && !vif.empty) note_accept(1'b0);
                 end
             join
         endtask
@@ -605,6 +659,8 @@ package fifo_uvm_pkg;
             super.report_phase(phase);
             `uvm_info("COV", $sformatf("Coverage: wr=%0.2f%% rd=%0.2f%% events=%0.2f%% total=%0.2f%%",
                 cg_wr.get_inst_coverage(), cg_rd.get_inst_coverage(), cg_events.get_inst_coverage(), tot), UVM_LOW)
+            `uvm_info("EVENTS", $sformatf("accepted_wr=%0d accepted_rd=%0d coincident=%0d wr_wrap=%0b rd_wrap=%0b recovered=%0b",
+                wr_accepted, rd_accepted, same_time_rw, cov_wr_wrap, cov_rd_wrap, cov_rst_rec), UVM_LOW)
         endfunction
     endclass
 
@@ -634,6 +690,7 @@ package fifo_uvm_pkg;
             super.connect_phase(phase);
             wr_agt.mon.ap.connect(sb.imp_wr);
             rd_agt.mon.ap.connect(sb.imp_rd);
+            sb.verified_ap.connect(cov.verified_imp);
         endfunction
     endclass
 
@@ -725,6 +782,7 @@ package fifo_uvm_pkg;
         fifo_env        env;
         fifo_cfg        cfg;
         virtual fifo_if vif;
+        int expected_wr, expected_rd;
 
         function new(string name, uvm_component parent);
             super.new(name, parent);
@@ -760,9 +818,29 @@ package fifo_uvm_pkg;
             vif.rclk_phase_ns  = cfg.rclk_phase_ns;
             vif.fwft_mode      = (cfg.FWFT_MODE != 0);
             vif.read_width     = cfg.READ_WIDTH;
+            vif.write_depth    = cfg.WRITE_DEPTH;
+            vif.prog_full_thresh = cfg.PROG_FULL_THRESH;
+            vif.prog_empty_thresh = cfg.PROG_EMPTY_THRESH;
+            vif.clocks_configured = 1'b1;
 
             uvm_config_db#(fifo_cfg)::set(this, "*", "cfg", cfg);
             env = fifo_env::type_id::create("env", this);
+        endfunction
+
+        // Bottom-up report runs after both domain monitors and the scoreboard.
+        function void report_phase(uvm_phase phase);
+            uvm_report_server server = uvm_report_server::get_server();
+            super.report_phase(phase);
+            if (env.cov.wr_accepted != expected_wr || env.cov.rd_accepted != expected_rd)
+                `uvm_error("TEST", $sformatf("Expected WR/RD %0d/%0d, accepted %0d/%0d",
+                    expected_wr, expected_rd, env.cov.wr_accepted, env.cov.rd_accepted))
+            if (env.sb.wr_words != env.cov.wr_accepted || env.sb.rd_words != env.cov.rd_accepted)
+                `uvm_error("TEST", "Scoreboard counts disagree with accepted writes or reads")
+            if (server.get_severity_count(UVM_ERROR) == 0 && server.get_severity_count(UVM_FATAL) == 0)
+                env.sb.save_metrics();
+            if (server.get_severity_count(UVM_ERROR) == 0 && server.get_severity_count(UVM_FATAL) == 0)
+                `uvm_info("PASS", $sformatf("%s PASSED (WR=%0d RD=%0d stalls=%0d)", cfg.case_name,
+                    env.sb.wr_words, env.sb.rd_words, env.wr_agt.drv.full_stall_cycles), UVM_LOW)
         endfunction
 
         task do_reset(int cycles = 6);
@@ -791,6 +869,8 @@ package fifo_uvm_pkg;
             rseq.idle_between = rd_idle;
             rseq.init_idle    = rd_init_idle;
             c9seq.num_words   = burst_len;
+            expected_wr = burst_len;
+            expected_rd = burst_len;
 
             fork
                 wseq.start(env.wr_agt.sqr);
@@ -806,8 +886,6 @@ package fifo_uvm_pkg;
             if (env.wr_agt.drv.full_stall_cycles != 0)
                 `uvm_error("DEPTH", $sformatf("%s: Unexpected full stall (%0d cycles) at WRITE_DEPTH=%0d!",
                     cfg.case_name, env.wr_agt.drv.full_stall_cycles, cfg.WRITE_DEPTH))
-            `uvm_info("PASS", $sformatf("%s PASSED (depth=%0d, pdf_min=%0d, peak_live=%0d, stalls=%0d)",
-                cfg.case_name, cfg.WRITE_DEPTH, cfg.pdf_min_depth, env.sb.peak_live_occ, env.wr_agt.drv.full_stall_cycles), UVM_LOW)
         endtask
     endclass
 
@@ -993,8 +1071,8 @@ package fifo_uvm_pkg;
             rseq.num_words = 2; rseq.force_when_empty = 1'b1;
             rseq.start(env.rd_agt.sqr);
             repeat (3) @(posedge vif.rclk);
-            if (env.rd_agt.mon.underflow_events == 0)
-                `uvm_error("STRESS", "Expected underflow event did not occur!")
+            if (env.rd_agt.mon.underflow_events != 2)
+                `uvm_error("STRESS", "Expected two rejected reads and two underflow pulses")
 
             // 2. Fill completely to full + verify prog_full, almost_full, full
             //    (In FWFT mode, the 2-entry output prefetch buffer adds +2 effective capacity,
@@ -1017,12 +1095,14 @@ package fifo_uvm_pkg;
                 wseq.num_words = 2; wseq.force_when_full = 1'b1; wseq.seed_offset = 9999;
                 wseq.start(env.wr_agt.sqr);
                 repeat (3) @(posedge vif.wclk);
-                if (env.wr_agt.mon.overflow_events == 0)
-                    `uvm_error("STRESS", "Expected overflow event did not occur!")
+                if (env.wr_agt.mon.overflow_events != 2)
+                    `uvm_error("STRESS", "Expected two rejected writes and two overflow pulses")
 
                 // 4. Drain completely -> verify exact data & empty/almost_empty/prog_empty
                 rseq = fifo_rd_burst_seq::type_id::create("drain_seq");
-                rseq.num_words = fill_words;
+                rseq.num_words = (fill_words * cfg.WRITE_WIDTH) / cfg.READ_WIDTH;
+                expected_wr = fill_words + cfg.WRITE_DEPTH * 5 + cfg.WRITE_DEPTH / 2;
+                expected_rd = rseq.num_words + cfg.READ_DEPTH * 5;
                 rseq.start(env.rd_agt.sqr);
                 repeat (6) @(posedge vif.rclk);
                 if (!vif.empty || !vif.almost_empty || !vif.prog_empty)
@@ -1045,9 +1125,10 @@ package fifo_uvm_pkg;
             wseq.num_words = cfg.WRITE_DEPTH / 2; wseq.seed_offset = 5000;
             wseq.start(env.wr_agt.sqr);
             repeat (3) @(posedge vif.wclk);
+            if (env.sb.lane_q.size() != wseq.num_words * env.sb.wr_lanes)
+                `uvm_error("STRESS", "Unexpected number of queued lanes before reset")
             do_reset();
             env.sb.clear_queue();
-            env.cov.mark_reset_recovery();
 
             // Post-reset clean burst
             wseq = fifo_wr_burst_seq::type_id::create("post_rst_w");
@@ -1060,7 +1141,8 @@ package fifo_uvm_pkg;
             join
             repeat (10) @(posedge vif.rclk);
 
-            `uvm_info("PASS", "fifo_stress_flags_test PASSED", UVM_LOW)
+            if (!env.cov.cov_rst_rec || !env.cov.cov_wr_wrap || !env.cov.cov_rd_wrap)
+                `uvm_error("STRESS", "Missing reset recovery or logical wrap event")
             phase.drop_objection(this);
         endtask
     endclass
@@ -1105,7 +1187,8 @@ package fifo_uvm_pkg;
             join
             repeat (10) @(posedge vif.rclk);
 
-            `uvm_info("PASS", $sformatf("%s PASSED", cfg.case_name), UVM_LOW)
+            expected_wr = cfg.WRITE_DEPTH * 3;
+            expected_rd = cfg.READ_DEPTH * 3;
             phase.drop_objection(this);
         endtask
     endclass
@@ -1154,7 +1237,10 @@ package fifo_uvm_pkg;
             join
             repeat (8) @(posedge vif.wclk);
 
-            `uvm_info("PASS", $sformatf("%s PASSED", cfg.case_name), UVM_LOW)
+            expected_wr = cfg.WRITE_DEPTH * 6;
+            expected_rd = cfg.READ_DEPTH * 6;
+            if (!env.cov.cov_sim_rw)
+                `uvm_error("SYNC", "No simultaneous accepted write and read observed")
             phase.drop_objection(this);
         endtask
     endclass

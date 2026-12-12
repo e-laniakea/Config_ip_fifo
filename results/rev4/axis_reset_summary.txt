@@ -1,0 +1,9 @@
+Icarus Verilog version 12.0 (devel) (s20150603-1539-g2693dd32b)
+PASS axis_reset async=0 high_performance=0 sync_stages=2 capacity=6 transfers=18
+PASS axis_reset async=0 high_performance=0 sync_stages=3 capacity=6 transfers=18
+PASS axis_reset async=0 high_performance=1 sync_stages=2 capacity=6 transfers=18
+PASS axis_reset async=0 high_performance=1 sync_stages=3 capacity=6 transfers=18
+PASS axis_reset async=1 high_performance=0 sync_stages=2 capacity=6 transfers=18
+PASS axis_reset async=1 high_performance=0 sync_stages=3 capacity=6 transfers=18
+PASS axis_reset async=1 high_performance=1 sync_stages=2 capacity=6 transfers=18
+PASS axis_reset async=1 high_performance=1 sync_stages=3 capacity=6 transfers=18

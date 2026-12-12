@@ -1,0 +1,51 @@
+# Reproduce the exact byte sequences used by the simulation and image checks.
+* text=auto eol=lf
+*.png binary
+*.gz binary
+*.zip binary
+/bench/compare.py text eol=crlf
+/bench/vivado/check_cdc.tcl text eol=crlf
+/demo/campaign/sim/expected.json text eol=crlf
+/demo/campaign/sim/expected_strict.json text eol=crlf
+/demo/campaign_extra/fx_banks.v text eol=crlf
+/demo/measurements/base_timing.csv text eol=crlf
+/demo/rev4/legacy/async_strict.v text eol=crlf
+/demo/rev4/legacy/fifo_fx.v text eol=crlf
+/demo/rev4/legacy/matrix_core.v text eol=crlf
+/demo/rev4/legacy/sync_batch.v text eol=crlf
+/results/axis_reset_summary.txt text eol=crlf
+/results/cdc_summary.txt text eol=crlf
+/results/depth_cases_metrics.csv text eol=crlf
+/results/formal_summary.txt text eol=crlf
+/results/hardware_metrics.csv text eol=crlf
+/results/matrix_summary.txt text eol=crlf
+/results/mutation_summary.txt text eol=crlf
+/results/rev4/axis0.csv text eol=crlf
+/results/rev4/axis1.csv text eol=crlf
+/results/rev4/axis2.csv text eol=crlf
+/results/rev4/axis3.csv text eol=crlf
+/results/rev4/axis4.csv text eol=crlf
+/results/rev4/axis5.csv text eol=crlf
+/results/rev4/axis6.csv text eol=crlf
+/results/rev4/axis7.csv text eol=crlf
+/results/rev4/axis_reset_summary.txt text eol=crlf
+/results/rev4/board.csv text eol=crlf
+/results/rev4/depth_hp0.csv text eol=crlf
+/results/rev4/depth_hp1.csv text eol=crlf
+/results/rev4/formal_summary.txt text eol=crlf
+/results/rev4/legacy/expected.json text eol=crlf
+/results/rev4/legacy/expected_strict.json text eol=crlf
+/results/rev4/legacy/implementation.csv text eol=crlf
+/results/rev4/legacy/reference.json text eol=crlf
+/results/rev4/matrix_summary.txt text eol=crlf
+/results/rev4/mutation_summary.txt text eol=crlf
+/results/rev4/ooc/manifest.json text eol=crlf
+/results/rev4/ooc/summary.txt text eol=crlf
+/results/rev4/sweep_summary.txt text eol=crlf
+/results/rev4/uvm.json text eol=crlf
+/results/route_metrics.csv text eol=crlf
+/results/sweep_summary.txt text eol=crlf
+/rtl/config_fifo.v text eol=crlf
+/rtl/fifo_rptr_ctrl.v text eol=crlf
+/rtl/fifo_wptr_ctrl.v text eol=crlf
+/scripts/run_benchmark.ps1 text eol=crlf

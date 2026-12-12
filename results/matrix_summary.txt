@@ -1,0 +1,3 @@
+Icarus Verilog version 12.0 (devel) (s20150603-1539-g2693dd32b)
+PASS 224 minimum-depth FIFO cases: 7 ratios x sync/async x Std/FWFT x MSB/LSB x BRAM/LUTRAM x HIGH_PERFORMANCE=0/1
+PASS FWFT 1-bit sampled model: 28 reachable states, 224 transitions, 256 reset checks

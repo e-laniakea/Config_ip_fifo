@@ -1,51 +1,49 @@
 # Config_ip_fifo
 
-[English](README.md) | [中文文档](README_CN.md)
+[English](README.md) · [中文](README_CN.md) · [MIT](LICENSE)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![HDL: Verilog-2001](https://img.shields.io/badge/HDL-Verilog--2001-0E7490.svg)](#directory-structure)
-[![UVM 1.2](https://img.shields.io/badge/UVM%201.2-17%2F17%20Pass%20(100%25%20Cov)-16A34A.svg)](#verification)
-[![Artix-7](https://img.shields.io/badge/Vivado-Artix--7%20Synthesized-EA580C.svg)](#benchmark-vs-xilinx-fifo-generator-v132)
+## Vivado 2022.2 board demo
 
-Configurable synchronous and asynchronous FIFO IP in Verilog-2001, with an AXI4-Stream wrapper, UVM 1.2 testbench, Vivado CDC Tcl constraints, and Artix-7 benchmarks against Xilinx `fifo_generator` v13.2.
+[Open fifo_demo.xpr](demo/prj/fifo_demo.xpr) · [Build and pinout](demo/README.md) · [Measured groups](demo/measurements/groups.csv) · [Case data](demo/measurements/comparison.csv)
 
-## Features
+Clone the full repository and open `demo/prj/fifo_demo.xpr` for the DaVinci Pro A7-A 35T (`xc7a35tfgg484-2`, 50 MHz). To rebuild in batch mode, run `vivado -mode batch -source build.tcl` inside `demo`. Run `python -B demo/sim/check.py` from the repository root for the local backend test.
 
-- **Async & Sync Modes**: Dual-clock Gray-code CDC (`FIFO_ASYNC = 1`) or single-clock synchronous (`FIFO_ASYNC = 0`)
-- **Flexible RAM Mapping**: Infers Block RAM or distributed LUT-RAM (`MEM_TYPE = "AUTO" | "BRAM" | "LUTRAM"`)
-- **Standard & FWFT**: 1-cycle Standard read or 0-cycle FWFT output (`FWFT_MODE = 0 | 1`)
-- **Width Conversion**: `1:1`, `1:2`, `2:1`, `1:4`, `4:1`, `1:8`, `8:1` ratios with MSB/LSB lane order (`FIRST_WORD_MSB`)
-- **Status, AXI4-Stream & CDC**: Full flag/count suite, reset synchronizer (`wr_rst_busy`/`rd_rst_busy`), `config_fifo_axis.v`, and `constraints/config_fifo_cdc.tcl`
+Eleven regression images matched all 293 existing checks and 2,804 new steps. Eight AXI4-Stream profiles compare BRAM and LUTRAM. Gated-clock replay does not measure metastability rates. [Regression setup](demo/STANDALONE.md)
 
-Architecture details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Revision 4 · Artix-7 verification
 
-## Quick Start
+On 2026-12-12, eleven new images matched the simulation references for [293 original cases and 2,804 additional steps](demo/rev4/README.md), counted separately. The [hardware index](results/rev4/board.csv) includes file digests for 39,866 request/response exchanges.
 
-Requires ModelSim SE-64, Vivado 2022.2, Icarus Verilog, and Python 3 (`numpy`, `matplotlib`) on Windows PowerShell:
+[Changes, integration and reproduction](demo/rev4/README.md) · [ModelSim reference](results/rev4/uvm.json) · [35T timing](demo/measurements/timing.txt) · [35T DRC](demo/measurements/drc.txt) · [Asymmetric BRAM OOC](results/rev4/ooc/summary.txt)
 
-```powershell
-.\scripts\run_uvm.ps1 -TestName ALL                          # 17 UVM 1.2 tests
-.\scripts\run_sweep.ps1                                      # 26 FIFO configs + AXI4-Stream test
-vivado -mode batch -source bench\vivado\check_cdc.tcl        # Standalone & nested Vivado CDC check
-.\scripts\run_benchmark.ps1                                  # Xilinx XSim + Artix-7 OOC synth + charts
-```
+Revision 4 fixes the high-performance count when S reset follows the first stalled AXIS beat. BRAM control now uses synchronous addresses and lane selection. Drive write requests from synchronous logic and time both edges of the write clock. With a bypassed reset bridge, assert the coordinated external reset across a rising edge on each domain and release it synchronously. The older benchmark tables and images below describe their original builds. Their source hashes differ from this revision.
 
-For Vivado synthesis of async instances, `source constraints/config_fifo_cdc.tcl` after `create_clock` (call `current_instance <fifo_inst>` first when nested inside a wrapper).
+Synthesizable Verilog-2001 synchronous and asynchronous FIFO. `config_fifo` supports Standard and FWFT reads with width ratios of 1, 2, 4 or 8 in either direction. `config_fifo_axis` transports data, byte enables, last and user tags. Both tops keep existing ports and parameter order.
 
-## Parameters & Instantiation
+## Three integration choices
 
-| Parameter | Default | Description |
+1. **Reset scope.** Reset both AXIS ports at startup. An S-only reset during operation flushes queued and unpresented data. A stalled beat already offered on M stays valid until accepted once or reset by M. Reset M and the downstream receiver to discard an entire packet. An M-only reset also flushes the internal FIFO.
+2. **Status latency.** The appended `HIGH_PERFORMANCE` parameter defaults to 0. Setting it to 1 delays counts, almost and programmable flags by one local clock. Full, empty, write acknowledgement, read valid and data timing stay unchanged. Admission uses the immediate flags. Allow one extra clock of headroom for threshold-based throttling.
+3. **Capacity.** `WRITE_DEPTH` counts write words. A Standard read returns one clock after acceptance. FWFT exposes the current valid word for immediate consumption. Two read slots allow equal-width FWFT and AXIS to hold up to `DEPTH+2` words. The write count tracks RAM occupancy. The read count includes the read slots. Asynchronous counts also reflect synchronizer latency.
+
+See the [architecture and CDC guide](docs/ARCHITECTURE.md). AXIS data widths are whole bytes and `USER_WIDTH` is at least 1. In synchronous AXIS mode all registers use `s_axis_aclk`.
+
+## Native parameters and example
+
+| Parameter | Default | Meaning |
 |---|---|---|
-| `FIFO_ASYNC` | `1` | `1`: dual-clock async (Gray CDC); `0`: single-clock sync (`wclk`) |
-| `WRITE_WIDTH` / `READ_WIDTH` | `32` / `32` | Port widths; ratio in `{1, 2, 4, 8}` either direction (`DATA_WIDTH` multiple of 8 on AXI4-Stream) |
-| `WRITE_DEPTH` | `64` | Write-side depth (`WRITE_DEPTH / WRITE_RATIO` must be power of 2, `>= 4`) |
-| `FWFT_MODE` | `0` | `0`: Standard (1-cycle read); `1`: FWFT (0-cycle read, `+2` prefetch stages counted on read side) |
-| `SYNC_STAGES` | `2` | CDC & reset synchronizer stages (`>= 2`, `ASYNC_REG = "TRUE"`) |
-| `PROG_FULL_THRESH` | `(WRITE_DEPTH * 3) / 4` | Programmable full threshold (`1 .. WRITE_DEPTH`) |
-| `PROG_EMPTY_THRESH` | `READ_DEPTH / 4` | Programmable empty threshold (`0 .. READ_DEPTH - 1`) |
-| `MEM_TYPE` | `"AUTO"` | `"AUTO"` (BRAM if bits `>= BRAM_THRESHOLD_BITS`), `"BRAM"`, or `"LUTRAM"` |
-| `FIRST_WORD_MSB` | `1` | Asymmetric lane order (`1`: MSB-first [4], `0`: LSB-first) |
-| `RESET_SYNC_EN` | `1` | `1`: built-in async-assert / sync-deassert reset bridge (`0` assumes external synchronous resets) |
+| `FIFO_ASYNC` | `1` | 1 dual clocks, 0 wclk and wrst_n only |
+| `WRITE_WIDTH / READ_WIDTH` | `32 / 32` | Equal total bits, ratios as above |
+| `WRITE_DEPTH` | `64` | Group depth in wider words is a power of two, at least 4 |
+| `FWFT_MODE` | `0` | 0 Standard, 1 FWFT |
+| `SYNC_STAGES` | `2` | Reset and pointer stages, minimum 2 |
+| `PROG_FULL_THRESH` | `3*WRITE_DEPTH/4` | 1 to WRITE_DEPTH |
+| `PROG_EMPTY_THRESH` | `READ_DEPTH/4` | 0 to READ_DEPTH−1 |
+| `MEM_TYPE` | `AUTO` | AUTO, BRAM or LUTRAM |
+| `BRAM_THRESHOLD_BITS` | `4096` | AUTO selects BRAM at or above this size |
+| `FIRST_WORD_MSB` | `1` | 1 high lane first, 0 low lane first |
+| `RESET_SYNC_EN` | `1` | 0 requires coordinated assertion and locally synchronized release |
+| `HIGH_PERFORMANCE` | `0` | 1 pipelines status only, also supported on AXIS |
 
 ```verilog
 config_fifo #(
@@ -73,71 +71,71 @@ config_fifo #(
 );
 ```
 
-## Directory Structure
-
-```text
-Config_ip_fifo/
-├── rtl/                 # config_fifo, config_fifo_axis, pointers, SDP RAM, FWFT, CDC/reset sync
-├── constraints/         # Scoped Vivado CDC Tcl timing constraints (config_fifo_cdc.tcl)
-├── tb/
-│   ├── uvm/             # UVM 1.2 env, golden scoreboard, coverage, depth & stress tests
-│   └── sweep/           # 26-config parameter sweep + AXI4-Stream test
-├── bench/               # Xilinx XSim, check_cdc.tcl, Artix-7 OOC synth scripts + Python plotter
-├── scripts/             # PowerShell runners (run_uvm.ps1, run_sweep.ps1, run_benchmark.ps1)
-├── results/             # Raw CSV metrics and sweep pass log
-└── docs/                # Architecture notes (EN/CN) and comparison figures
-```
-
 ## Verification
 
-- **UVM 1.2 (ModelSim SE-64 10.5)**: `17/17` tests pass, `0` assertion errors, `100.00%` functional coverage on `fifo_stress_flags_test` (full/empty/almost/prog flags, overflow/underflow, wrap-around, mid-flight reset recovery), covering all depth cases in [3], asymmetric `32<->256`, and sync mode.
-- **Parameter Sweep**: `27/27` pass (`26` `config_fifo` combinations across async/sync, Standard/FWFT, BRAM/LUTRAM, ratios `1:1..1:8`/`8:1`, `SYNC_STAGES = 2|3`, `MSB = 1|0`, plus `config_fifo_axis` under random stalls/backpressure, sync `m_axis_aresetn`, and `RESET_SYNC_EN = 0` reset checks). Log: [results/sweep_summary.txt](results/sweep_summary.txt).
-- **Vivado CDC Check**: `vivado -mode batch -source bench/vivado/check_cdc.tcl` verifies Gray-pointer path constraints and LUTRAM leaf `set_false_path` coverage on both standalone (`config_fifo`) and nested (`config_fifo_axis`) builds.
+- [ModelSim SE-64 10.5 UVM 1.2](results/uvm_summary.txt) passed 17 tests in each status mode. Coverage uses transfers accepted in each local domain. Asynchronous stress reached 100% on write and read flags and 75% on events, averaging 91.67%. The offset clocks had no coincident transfers. The synchronous tests exercised that event.
+- The [ModelSim sweep](results/sweep_summary.txt) passed 26 native cases and AXIS. The [Icarus matrix](results/matrix_summary.txt) passed 224 configurations and explored 28 reachable states of the one-bit FWFT adapter. All eight [independent reset cases](results/axis_reset_summary.txt) passed.
+- [Yosys temporal induction](results/formal_summary.txt) allowed arbitrary clock interleavings for Gray pointers, order and safety in Standard and FWFT modes. This proof uses depth 4, equal one-bit words, two synchronizer stages, LUTRAM, default status latency, bypassed reset bridges and common reset. [Mutation tests](results/mutation_summary.txt) detected 15/15 injected defects.
 
-## Benchmark vs. Xilinx FIFO Generator v13.2
+## Clocks and resets
 
-### 1. Behavioral Simulation (Depth Cases [3], Async BRAM FWFT)
+After creating clocks, use `source constraints/config_fifo_cdc.tcl` within the asynchronous FIFO instance. Each Gray bus has a maximum datapath delay and a vector-wide skew bound. AXIS also has an M reset bridge. The [CDC script](bench/vivado/check_cdc.tcl) includes top-level constraints for that bridge.
 
-Both cores ran under identical clocks, phase offsets, burst lengths, and idle cycles (`Config_ip_fifo` in ModelSim UVM; Xilinx `fifo_generator` v13.2 with `Enable_Safety_Circuit = true` in Vivado XSim). Raw CSV: [results/depth_cases_metrics.csv](results/depth_cases_metrics.csv).
+The [standalone place-and-route exercise](results/route_metrics.csv) used Vivado 2022.2 and Artix-7 `xc7a35tcpg236-1`. Write and read periods were 10 and 7 ns. The skew limit was 7 ns. Timing columns are in ns.
 
-![Depth case behavioral comparison](docs/images/depth_cases_comparison.png)
+| Top and depth | Bits per direction | Write to read skew | Read to write skew | WNS | WHS |
+|---|---:|---:|---:|---:|---:|
+| config_fifo_64 | 7 | 1.028 | 1.174 | 1.857 | 0.096 |
+| config_fifo_axis_64 | 7 | 0.655 | 0.750 | 2.858 | 0.108 |
+| config_fifo_axis_512 | 10 | 0.894 | 1.279 | 2.216 | 0.090 |
 
-| Case [3] | Formula Min | Depth | `Config_ip_fifo` Peak | Xilinx Peak | `Config_ip_fifo` 1st Lat (ns) | Xilinx 1st Lat (ns) |
-|---|---:|---:|---:|---:|---:|---:|
-| Case 1 (80->50 MHz, 0/0 idle, B=120) | 45 | 64 | **50** | 52 | **105.00** | 144.25 |
-| Case 3 (80->50 MHz, 50%/25%, B=120) | 83 | 128 | **84** | 84 | **105.00** | 145.25 |
-| Case 5 (30->50 MHz, 0/0 idle, B=120) | 1 | 16 | **4** | 6 | **113.32** | 158.31 |
-| Case 6 (30->50 MHz, 1/3 idle, B=120) | 20 | 32 | **22** | 22 | **113.32** | 155.81 |
-| Case 7 (30->30 MHz, phase shift, B=120) | 1 | 16 | **7** | 8 | **200.00** | 245.04 |
-| Case 8 (50->50 MHz, 1/3 idle, B=120) | 60 | 64 | **62** | 62 | **120.00** | 146.30 |
-| Case 9 (100 MHz, B=160, 8/10 read) | 32 | 64 | **37** | 38 | **60.00** | 73.70 |
-| Case 10 (25->100 MHz, 25% win, B=100) | 75 | 128 | **74** | 75 | **2950.00** | 2967.10 |
+Each configuration retains two CDC-6 multi-bit warnings. The two depth-64 LUTRAM cases also have 32 and 38 CDC-15 read-enable warnings. [Endpoint counts and constraints](results/cdc_summary.txt) were checked. Review actual clocks, pins, minimum reset width, reset-domain timing and memory exclusion in the integrated design. This exercise uses example clock locations and omits board port placement and external delays.
 
-- `Config_ip_fifo` has 1-2 fewer `rclk` cycles of write-to-read CDC latency (18%-28% lower on Cases 1-9) and 1-2 words lower peak occupancy.
-- Both cores exceed the ideal formula on fast streaming cases because of CDC round-trip delay (`T_w2r + T_r2w`), requiring depth `>= 16` even when `f_rclk >= f_wclk`.
+## Depth and hardware measurements
 
-### 2. Artix-7 OOC Synthesis (Vivado 2022.2, `xc7a35tcpg236-1`, 100 MHz)
+All [eight depth cases](results/depth_cases_metrics.csv) use 32-bit asynchronous BRAM FWFT. ModelSim runs the custom core and XSim runs Xilinx FIFO Generator v13.2. Latency includes clock phase and read scheduling from first accepted write to first read. Case 10 delays reading by 300 read clocks. Paired columns list custom / Xilinx.
 
-Matched flags enabled on both cores (`almost_*`, `prog_*`, `data_count`, `valid`, `wr_ack`, `overflow`, `underflow`, reset safety). Raw CSV: [results/hardware_metrics.csv](results/hardware_metrics.csv).
+| Case | Depth | Peak occupancy | First latency ns | Transfers per side |
+|---|---:|---:|---:|---:|
+| Case1_80to50MHz_NoIdle | 64 | 50 / 52 | 104.250 / 144.250 | 120 |
+| Case3_80to50MHz_Duty50_25 | 128 | 84 / 84 | 105.250 / 145.250 | 120 |
+| Case5_30to50MHz_NoIdle | 16 | 4 / 6 | 111.657 / 158.313 | 120 |
+| Case6_30to50MHz_Idle1_3 | 32 | 22 / 22 | 109.157 / 155.813 | 120 |
+| Case7_30to30MHz_PhaseShift | 16 | 6 / 8 | 178.370 / 245.038 | 120 |
+| Case8_50to50MHz_Idle1_3 | 64 | 61 / 62 | 106.300 / 146.300 | 120 |
+| Case9_100MHz_Burst160_8of10 | 64 | 36 / 38 | 53.700 / 73.700 | 160 |
+| Case10_25to100MHz_25pctWin | 128 | 75 / 75 | 2987.100 / 2967.100 | 100 |
 
-![Artix-7 OOC synthesis comparison](docs/images/hardware_comparison.png)
+![FWFT](docs/images/depth_cases_comparison.png)
 
-| Configuration | Core | LUTs (Logic/Mem) | FFs | BRAM Tiles (R18 Eq.) | WNS (ns) | Est. Fmax (MHz) |
-|---|---|---:|---:|---:|---:|---:|
-| **A**: Async BRAM Std `32x512` | `Config_ip_fifo` | **89** (89/0) | **112** | **0.5 (1)** | +4.084 | 169.03 |
-| **A**: Async BRAM Std `32x512` | Xilinx v13.2 | 142 (139/3) | 217 | 0.5 (1) | +6.715 | **304.41** |
-| **B**: Async BRAM FWFT `32x512` | `Config_ip_fifo` | **128** (128/0) | **176** | **0.5 (1)** | +4.408 | 178.83 |
-| **B**: Async BRAM FWFT `32x512` | Xilinx v13.2 | 142 (139/3) | 261 | 0.5 (1) | +6.614 | **295.33** |
-| **C**: Async LUTRAM FWFT `32x64` | `Config_ip_fifo` | 152 (108/44) | **178** | **0.0 (0)** | +4.868 | 194.86 |
-| **C**: Async LUTRAM FWFT `32x64` | Xilinx v13.2 | **143** (99/44) | 220 | 0.0 (0) | +7.031 | **336.81** |
-| **D**: Async BRAM FWFT `32->256` (`D=2048`) | `Config_ip_fifo` | 361 (361/0) | 620 | **4.0 (8)** | +4.378 | 177.87 |
-| **D**: Async BRAM FWFT `32->256` (`D=2048`) | Xilinx v13.2 | **150** (147/3) | **493** | 4.0 (8) | +6.614 | **295.33** |
-| **E**: Sync BRAM FWFT `32x512` | `Config_ip_fifo` | 139 (139/0) | **116** | **0.5 (1)** | +3.917 | 164.39 |
-| **E**: Sync BRAM FWFT `32x512` | Xilinx v13.2 | **92** (92/0) | 134 | 0.5 (1) | +6.614 | **295.33** |
+The [100 MHz OOC synthesis](results/hardware_metrics.csv) compares five configurations. Columns list default / pipelined / Xilinx. Pipelining improved the asynchronous frequency estimates and slightly reduced the synchronous estimate. These estimates use WNS at 10 ns. Select the operating frequency from the routed target design.
 
-- **Memory**: Exact BRAM (`1` / `8` `RAMB18E1`) and LUT-RAM (`44`) match across all 5 configs with pure portable RTL.
-- **Logic**: Symmetric async BRAM uses 37% fewer LUTs / 48% fewer FFs in Standard mode and 10% fewer LUTs / 33% fewer FFs in FWFT mode.
-- **Trade-off**: Computing cycle-aligned counts/flags in 1 cycle caps post-synth Fmax at `164-195 MHz` (plus 256-bit FWFT skid muxes in Config D), whereas Xilinx pipelines `gray2bin` and absorbs an output stage into hard BRAM `DOA_REG` (`295-337 MHz`, at +1-2 cycles higher latency and vendor lock-in).
+| Configuration | LUT | FF | Estimated MHz |
+|---|---:|---:|---:|
+| async_bram_std_32x512 | 89 / 99 / 142 | 112 / 132 / 217 | 169.03 / 230.95 / 304.41 |
+| async_bram_fwft_32x512 | 128 / 132 / 142 | 176 / 198 / 261 | 178.83 / 217.82 / 295.33 |
+| async_lutram_fwft_32x64 | 152 / 152 / 143 | 178 / 194 / 220 | 194.86 / 245.64 / 336.81 |
+| async_asym_32to256_bram_fwft | 361 / 369 / 150 | 620 / 643 / 493 | 177.87 / 223.76 / 295.33 |
+| sync_bram_fwft_32x512 | 139 / 107 / 92 | 116 / 108 / 134 | 164.39 / 163.83 / 295.33 |
+
+![Artix-7](docs/images/hardware_comparison.png)
+
+## Reproduction
+
+Run from the repository root with PowerShell, ModelSim SE-64, 64-bit GCC, Icarus, Vivado 2022.2, Python 3.10, NumPy, Matplotlib and Yosys or yowasp-yosys. The benchmark reruns simulation and synthesis by default. Reuse via `-SkipSim` or `-SkipSynth` checks source and artifact hashes.
+
+```powershell
+./scripts/run_sweep.ps1
+./scripts/run_uvm.ps1 -TestName ALL -HighPerformance 1 -MetricsFile build/uvm_depth_metrics_hp.csv
+python scripts/run_matrix.py
+python scripts/run_axis_reset.py
+python scripts/run_formal.py
+python scripts/run_mutation.py
+vivado -mode batch -source bench/vivado/check_cdc.tcl -tclargs route
+python scripts/check_route.py
+python bench/test_metrics.py
+./scripts/run_benchmark.ps1
+```
 
 ## References
 

@@ -13,7 +13,9 @@ module fifo_rptr_ctrl #(
     parameter integer READ_RATIO        = 1,
     parameter integer SUB_WIDTH         = 1,
     parameter integer READ_DEPTH        = 64,
-    parameter integer PROG_EMPTY_THRESH = 8
+    parameter integer PROG_EMPTY_THRESH = 8,
+    parameter integer HIGH_PERFORMANCE = 0,
+    parameter integer BRAM_PORT        = 0
 ) (
     input  wire                              rclk,
     input  wire                              rrst_n,
@@ -56,7 +58,6 @@ module fifo_rptr_ctrl #(
     wire                  rempty_next;
 
     assign rd_accept = rd_en & ~empty_reg & ~rd_rst_busy;
-    assign raddr     = rbin[ADDR_WIDTH-1:0];
 
     generate
         if (READ_RATIO > 1) begin : G_RD_SUB
@@ -84,12 +85,51 @@ module fifo_rptr_ctrl #(
         end
     endgenerate
 
+    // Optional timing cut between remote pointer conversion and count
+    // arithmetic. The local binary and sub-word registers already hold
+    // the matching sample. Admission still uses the original comparison.
+    wire [ADDR_WIDTH:0] count_groups;
+    wire [SUB_WIDTH-1:0] count_sub;
+    generate
+        if (HIGH_PERFORMANCE != 0) begin : G_PIPE_COUNT
+            reg [ADDR_WIDTH:0] peer_q;
+            always @(posedge rclk or negedge rrst_n) begin
+                if (!rrst_n) peer_q <= 0;
+                else peer_q <= peer_wbin;
+            end
+            assign count_groups = peer_q - rbin;
+            assign count_sub = rsub;
+        end else begin : G_INLINE_COUNT
+            assign count_groups = avail_groups_next;
+            assign count_sub = rsub_next;
+        end
+    endgenerate
+
     generate
         if (READ_RATIO > 1) begin : G_RCNT_ASYM
-            assign rd_cnt_next = ({ {READ_SHIFT{1'b0}}, avail_groups_next } << READ_SHIFT)
-                               - { {(RD_CNT_W - SUB_WIDTH){1'b0}}, rsub_next };
+            assign rd_cnt_next = ({ {READ_SHIFT{1'b0}}, count_groups } << READ_SHIFT)
+                               - { {(RD_CNT_W - SUB_WIDTH){1'b0}}, count_sub };
         end else begin : G_RCNT_SYM
-            assign rd_cnt_next = avail_groups_next;
+            assign rd_cnt_next = count_groups;
+        end
+    endgenerate
+
+    // The BRAM read port follows only synchronous address and enable FFs.
+    // Public valid/empty remain masked by the original reset logic.
+    generate
+        if (BRAM_PORT != 0) begin : G_BRAM_PORT
+            reg [ADDR_WIDTH-1:0] addr_q;
+            always @(posedge rclk) begin
+                addr_q    <= rrst_n ? rbinnext[ADDR_WIDTH-1:0] : 0;
+                empty_reg <= !rrst_n || rempty_next;
+            end
+            assign raddr = addr_q;
+        end else begin : G_DIST_PORT
+            assign raddr = rbin[ADDR_WIDTH-1:0];
+            always @(posedge rclk or negedge rrst_n) begin
+                if (!rrst_n) empty_reg <= 1'b1;
+                else         empty_reg <= rempty_next;
+            end
         end
     endgenerate
 
@@ -98,7 +138,6 @@ module fifo_rptr_ctrl #(
             rbin          <= {(ADDR_WIDTH+1){1'b0}};
             rptr          <= {(ADDR_WIDTH+1){1'b0}};
             rsub          <= {SUB_WIDTH{1'b0}};
-            empty_reg     <= 1'b1;
             almost_empty  <= 1'b1;
             prog_empty    <= 1'b1;
             valid_reg     <= 1'b0;
@@ -107,7 +146,6 @@ module fifo_rptr_ctrl #(
             rbin          <= rbinnext;
             rptr          <= rgraynext;
             rsub          <= rsub_next;
-            empty_reg     <= rempty_next;
             almost_empty  <= (rd_cnt_next <= 1);
             prog_empty    <= (rd_cnt_next <= PROG_EMPTY_THRESH);
             valid_reg     <= rd_accept;

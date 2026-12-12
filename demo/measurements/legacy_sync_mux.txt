@@ -1,0 +1,4 @@
+PASS fs2 selector and readback, 8 status words
+PASS fs1 selector and readback, 8 status words
+PASS fs0 selector and readback, 8 status words
+PASS fs3 selector and readback, 32 status words

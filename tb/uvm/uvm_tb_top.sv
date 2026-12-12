@@ -13,7 +13,9 @@ module uvm_tb_top #(
     parameter int PROG_FULL_THRESH  = 48,
     parameter int PROG_EMPTY_THRESH = 8,
     parameter int FIRST_WORD_MSB    = 1,
-    parameter int USE_LUTRAM        = 0
+    parameter int USE_LUTRAM        = 0,
+    parameter int USE_BRAM          = 0,
+    parameter int HIGH_PERFORMANCE  = 0
 );
     import uvm_pkg::*;
     import fifo_uvm_pkg::*;
@@ -21,18 +23,27 @@ module uvm_tb_top #(
     localparam int READ_DEPTH = (WRITE_WIDTH * WRITE_DEPTH) / READ_WIDTH;
     localparam int WR_CNT_W   = $clog2(WRITE_DEPTH + 1);
     localparam int RD_CNT_W   = $clog2(READ_DEPTH  + 1);
-    localparam string MEM_STR = (USE_LUTRAM != 0) ? "LUTRAM" : "AUTO";
+    // Use packed ASCII for the Verilog-2001 parameter. A SystemVerilog string
+    // can silently miss the block RAM comparison on older simulators.
+    localparam [47:0] MEM_STR = USE_BRAM ? "BRAM" : USE_LUTRAM ? "LUTRAM" : "AUTO";
 
     fifo_if vif();
 
-    // Dynamic clock generators (wait 1 delta so UVM build_phase sets periods)
+    // Keep the timeout local to this module's time unit, independent of the
+    // simulator's precompiled UVM package time unit.
     initial begin
-        #0;
+        #1ms;
+        uvm_report_fatal("TIMEOUT", "FIFO test did not complete in 1 ms");
+    end
+
+    // Start both clocks only after UVM has selected the periods and phase.
+    initial begin
+        wait (vif.clocks_configured);
         forever #(vif.wclk_period_ns / 2.0) vif.wclk = ~vif.wclk;
     end
 
     initial begin
-        #0;
+        wait (vif.clocks_configured);
         if (FIFO_ASYNC == 0) begin
             forever @(vif.wclk) vif.rclk = vif.wclk;
         end else begin
@@ -60,6 +71,7 @@ module uvm_tb_top #(
         .PROG_FULL_THRESH  (PROG_FULL_THRESH),
         .PROG_EMPTY_THRESH (PROG_EMPTY_THRESH),
         .MEM_TYPE          (MEM_STR),
+        .HIGH_PERFORMANCE  (HIGH_PERFORMANCE),
         .FIRST_WORD_MSB    (FIRST_WORD_MSB),
         .RESET_SYNC_EN     (1)
     ) dut (
@@ -88,6 +100,12 @@ module uvm_tb_top #(
     );
 
     initial begin
+        if (USE_BRAM && USE_LUTRAM) $fatal(1, "Conflicting memory selections");
+        if (WRITE_WIDTH > 256 || READ_WIDTH > 256 || WR_CNT_W > 16 || RD_CNT_W > 16)
+            $fatal(1, "UVM interface width exceeded");
+        $display("FIFO_CFG MEM_TYPE=%0s USE_BRAM=%0d HIGH_PERFORMANCE=%0d", MEM_STR, dut.USE_BRAM, HIGH_PERFORMANCE);
+        if ((USE_BRAM && !dut.USE_BRAM) || (USE_LUTRAM && dut.USE_BRAM))
+            $fatal(1, "Memory request does not match DUT selection");
         uvm_config_db#(virtual fifo_if)::set(null, "*", "vif", vif);
         uvm_config_db#(int)::set(null, "*", "FIFO_ASYNC",        FIFO_ASYNC);
         uvm_config_db#(int)::set(null, "*", "WRITE_WIDTH",       WRITE_WIDTH);

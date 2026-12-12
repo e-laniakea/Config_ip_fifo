@@ -13,7 +13,9 @@ module fifo_wptr_ctrl #(
     parameter integer WRITE_RATIO      = 1,
     parameter integer SUB_WIDTH        = 1,
     parameter integer WRITE_DEPTH      = 64,
-    parameter integer PROG_FULL_THRESH = 48
+    parameter integer PROG_FULL_THRESH = 48,
+    parameter integer HIGH_PERFORMANCE = 0,
+    parameter integer BRAM_PORT        = 0
 ) (
     input  wire                               wclk,
     input  wire                               wrst_n,
@@ -58,7 +60,6 @@ module fifo_wptr_ctrl #(
     wire                  wfull_next;
 
     assign wr_accept = wr_en & ~full_reg & ~wr_rst_busy;
-    assign waddr     = wbin[ADDR_WIDTH-1:0];
 
     generate
         if (WRITE_RATIO > 1) begin : G_WR_SUB
@@ -87,12 +88,58 @@ module fifo_wptr_ctrl #(
         end
     endgenerate
 
+    // Optional timing cut between remote pointer conversion and count
+    // arithmetic. The local binary and sub-word registers already hold
+    // the matching sample. Admission still uses the original comparison.
+    wire [ADDR_WIDTH:0] count_groups;
+    wire [SUB_WIDTH-1:0] count_sub;
+    generate
+        if (HIGH_PERFORMANCE != 0) begin : G_PIPE_COUNT
+            reg [ADDR_WIDTH:0] peer_q;
+            always @(posedge wclk or negedge wrst_n) begin
+                if (!wrst_n) peer_q <= 0;
+                else peer_q <= peer_rbin;
+            end
+            assign count_groups = wbin - peer_q;
+            assign count_sub = wsub;
+        end else begin : G_INLINE_COUNT
+            assign count_groups = used_groups_next;
+            assign count_sub = wsub_next;
+        end
+    endgenerate
+
     generate
         if (WRITE_RATIO > 1) begin : G_WCNT_ASYM
-            assign wr_cnt_next = ({ {WRITE_SHIFT{1'b0}}, used_groups_next } << WRITE_SHIFT)
-                               + { {(WR_CNT_W - SUB_WIDTH){1'b0}}, wsub_next };
+            assign wr_cnt_next = ({ {WRITE_SHIFT{1'b0}}, count_groups } << WRITE_SHIFT)
+                               + { {(WR_CNT_W - SUB_WIDTH){1'b0}}, count_sub };
         end else begin : G_WCNT_SYM
-            assign wr_cnt_next = used_groups_next;
+            assign wr_cnt_next = count_groups;
+        end
+    endgenerate
+
+    // Isolate the RAMB address and lane enable from asynchronous resets.
+    // Sample next values on the original edge, without adding latency.
+    // Until the reset bridge releases, the public interface masks full.
+    generate
+        if (BRAM_PORT != 0) begin : G_BRAM_PORT
+            reg [ADDR_WIDTH-1:0] addr_q;
+            always @(posedge wclk) begin
+                addr_q   <= wrst_n ? wbinnext[ADDR_WIDTH-1:0] : 0;
+                wsub     <= wrst_n ? wsub_next : 0;
+                full_reg <= wrst_n && wfull_next;
+            end
+            assign waddr = addr_q;
+        end else begin : G_DIST_PORT
+            assign waddr = wbin[ADDR_WIDTH-1:0];
+            always @(posedge wclk or negedge wrst_n) begin
+                if (!wrst_n) begin
+                    wsub <= 0;
+                    full_reg <= 1'b0;
+                end else begin
+                    wsub <= wsub_next;
+                    full_reg <= wfull_next;
+                end
+            end
         end
     endgenerate
 
@@ -100,8 +147,6 @@ module fifo_wptr_ctrl #(
         if (!wrst_n) begin
             wbin          <= {(ADDR_WIDTH+1){1'b0}};
             wptr          <= {(ADDR_WIDTH+1){1'b0}};
-            wsub          <= {SUB_WIDTH{1'b0}};
-            full_reg      <= 1'b0;
             almost_full   <= 1'b0;
             prog_full     <= 1'b0;
             wr_ack        <= 1'b0;
@@ -110,8 +155,6 @@ module fifo_wptr_ctrl #(
         end else begin
             wbin          <= wbinnext;
             wptr          <= wgraynext;
-            wsub          <= wsub_next;
-            full_reg      <= wfull_next;
             almost_full   <= (wr_cnt_next >= (WRITE_DEPTH - 1));
             prog_full     <= (wr_cnt_next >= PROG_FULL_THRESH);
             wr_ack        <= wr_accept;

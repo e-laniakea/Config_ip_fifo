@@ -10,6 +10,9 @@ import csv
 import pathlib
 import re
 import sys
+import math
+import hashlib
+import json
 from typing import Dict, List, Tuple
 
 import matplotlib
@@ -48,6 +51,8 @@ def load_depth_csv(path: pathlib.Path) -> Dict[str, dict]:
     rows: Dict[str, dict] = {}
     with path.open("r", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
+            if row["case_name"] in rows:
+                raise ValueError(f"Duplicate case in {path}: {row['case_name']}")
             rows[row["case_name"]] = {
                 "case_name": row["case_name"],
                 "core": row["core"],
@@ -59,7 +64,44 @@ def load_depth_csv(path: pathlib.Path) -> Dict[str, dict]:
                 "wr_words": int(row["wr_words"]),
                 "rd_words": int(row["rd_words"]),
             }
+    if set(rows) != set(CASE_SHORT_LABELS):
+        raise ValueError(f"Expected eight distinct depth cases in {path}")
+    for name, minimum, depth, words in zip(CASE_SHORT_LABELS, (45,83,1,20,1,60,32,75),
+            (64,128,16,32,16,64,64,128), (120,120,120,120,120,120,160,100)):
+        r = rows[name]
+        want = "Config_ip_fifo" if path.name.startswith("uvm_") else "Xilinx_FIFO_Gen"
+        if (r["core"], r["pdf_min_depth"], r["fifo_depth"], r["wr_words"], r["rd_words"]) != (
+                want, minimum, depth, words, words):
+            raise ValueError(f"{path}: wrong parameters or transfer counts for {name}")
+        if not 0 < r["peak_live_occ"] <= depth + 2 or not all(
+                math.isfinite(r[key]) and r[key] > 0 for key in ("first_lat_ns", "burst_dur_ns")):
+            raise ValueError(f"{path}: invalid metrics for {name}")
     return rows
+
+
+def validate_cache(kind, refresh):
+    # Reuse requires the same sources, parameters and exact output files.
+    files = list((REPO_ROOT/"rtl").glob("*.v"))
+    bench = REPO_ROOT/"bench/vivado"
+    if kind == "sim":
+        files.extend((REPO_ROOT/"tb/uvm").glob("*.sv"))
+        files.extend([REPO_ROOT/"scripts/run_uvm.ps1", bench/"xfifo_tb.sv", bench/"xfifo_sim.tcl"])
+        for prefix in ("uvm", "xfifo"):
+            csv_file = BUILD_DIR/f"{prefix}_depth_metrics.csv"
+            load_depth_csv(csv_file)
+            files.append(csv_file)
+    else:
+        files.extend([bench/"synth_compare.tcl", REPO_ROOT/"constraints/config_fifo_cdc.tcl"])
+        for cfg, _ in SYNTH_CONFIGS:
+            for tag in ("ours", "ours_hp", "xilinx"):
+                files.extend(RPT_DIR/f"{tag}_{cfg}_{r}.rpt" for r in ("util","timing"))
+    manifest = {f.relative_to(REPO_ROOT).as_posix():hashlib.sha256(f.read_bytes()).hexdigest()
+                for f in sorted(files)}
+    cache = BUILD_DIR / f"verified_{kind}.json"
+    if refresh:
+        cache.write_text(json.dumps(manifest, indent=2))
+    elif not cache.exists() or json.loads(cache.read_text()) != manifest:
+        raise RuntimeError(f"Unverified or stale {kind} results. Rerun scripts/run_benchmark.ps1")
 
 
 def parse_util_report(path: pathlib.Path) -> dict:
@@ -67,7 +109,9 @@ def parse_util_report(path: pathlib.Path) -> dict:
 
     def grab_num(pattern: str, default: float = 0.0) -> float:
         m = re.search(pattern, txt, flags=re.MULTILINE)
-        return float(m.group(1)) if m else default
+        if not m:
+            raise ValueError(f"Missing utilization field in {path}: {pattern}")
+        return float(m.group(1))
 
     luts = int(round(grab_num(r"^\|\s*Slice LUTs\*?\s*\|\s*([0-9.]+)\s*\|")))
     lut_logic = int(round(grab_num(r"^\|\s*LUT as Logic\s*\|\s*([0-9.]+)\s*\|")))
@@ -92,7 +136,7 @@ def parse_util_report(path: pathlib.Path) -> dict:
 def parse_timing_report(path: pathlib.Path, period_ns: float = 10.0) -> dict:
     txt = path.read_text(encoding="utf-8", errors="replace")
     m = re.search(
-        r"WNS\(ns\).*?\n\s*-+.*?\n\s*([-+]?[0-9]+\.[0-9]+|NA)",
+        r"WNS\(ns\).*?\n\s*-+.*?\n\s*([-+]?[0-9]+\.[0-9]+|NA)(?:\s+\S+){3}\s+([-+]?[0-9]+\.[0-9]+|NA)",
         txt,
         flags=re.DOTALL,
     )
@@ -101,7 +145,7 @@ def parse_timing_report(path: pathlib.Path, period_ns: float = 10.0) -> dict:
     wns = float(m.group(1))
     crit_ns = period_ns - wns
     est_fmax = 1000.0 / crit_ns if crit_ns > 0.0 else 0.0
-    return {"wns_ns": wns, "est_fmax_mhz": round(est_fmax, 2)}
+    return {"wns_ns": wns, "whs_ns": float(m.group(2)), "est_fmax_mhz": round(est_fmax, 2)}
 
 
 def build_depth_comparison() -> Tuple[List[str], Dict[str, dict], Dict[str, dict]]:
@@ -135,7 +179,7 @@ def build_depth_comparison() -> Tuple[List[str], Dict[str, dict], Dict[str, dict
 def build_hardware_comparison() -> List[dict]:
     rows: List[dict] = []
     for cfg_key, _ in SYNTH_CONFIGS:
-        for core_tag, core_label in [("ours", "Config_ip_fifo"), ("xilinx", "Xilinx_FIFO_Gen")]:
+        for core_tag, core_label in [("ours", "Config_ip_fifo"), ("ours_hp", "Config_ip_fifo_HP"), ("xilinx", "Xilinx_FIFO_Gen")]:
             util = parse_util_report(RPT_DIR / f"{core_tag}_{cfg_key}_util.rpt")
             tim = parse_timing_report(RPT_DIR / f"{core_tag}_{cfg_key}_timing.rpt", period_ns=10.0)
             row = {"config": cfg_key, "core": core_label, **util, **tim}
@@ -145,7 +189,7 @@ def build_hardware_comparison() -> List[dict]:
     fieldnames = [
         "config", "core", "luts", "lut_logic", "lut_mem",
         "ffs", "bram_tiles", "ramb36", "ramb18", "ramb18_eq",
-        "wns_ns", "est_fmax_mhz",
+        "wns_ns", "whs_ns", "est_fmax_mhz",
     ]
     with out_csv.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
@@ -257,7 +301,7 @@ def plot_hardware_comparison(rows: List[dict]) -> None:
     cfg_keys = [k for k, _ in SYNTH_CONFIGS]
     cfg_labels = [lbl for _, lbl in SYNTH_CONFIGS]
     x = np.arange(len(cfg_keys))
-    w = 0.35
+    w = 0.265
 
     fig, axes = plt.subplots(2, 2, figsize=(15.5, 9.0), dpi=180)
     fig.patch.set_facecolor("white")
@@ -271,12 +315,14 @@ def plot_hardware_comparison(rows: List[dict]) -> None:
 
     for ax, metric, ylabel, title, fmt in panels:
         o_vals = [by_key[(k, "Config_ip_fifo")][metric] for k in cfg_keys]
+        h_vals = [by_key[(k, "Config_ip_fifo_HP")][metric] for k in cfg_keys]
         x_vals = [by_key[(k, "Xilinx_FIFO_Gen")][metric] for k in cfg_keys]
 
-        b1 = ax.bar(x - w / 2, o_vals, width=w, label="Config_ip_fifo", color="#2563EB", edgecolor="#1E40AF", linewidth=0.6)
-        b2 = ax.bar(x + w / 2, x_vals, width=w, label="Xilinx FIFO Gen v13.2", color="#EA580C", edgecolor="#9A3412", linewidth=0.6)
+        b1 = ax.bar(x - w, o_vals, width=w, label="Config_ip_fifo", color="#2563EB", edgecolor="#1E40AF", linewidth=0.6)
+        b2 = ax.bar(x + w, x_vals, width=w, label="Xilinx FIFO Gen v13.2", color="#EA580C", edgecolor="#9A3412", linewidth=0.6)
 
-        for bars in (b1, b2):
+        bh = ax.bar(x, h_vals, width=w, label="Pipelined status", color="#008477")
+        for bars in (b1, bh, b2):
             for bar in bars:
                 h = bar.get_height()
                 ax.annotate(
@@ -284,14 +330,14 @@ def plot_hardware_comparison(rows: List[dict]) -> None:
                     xy=(bar.get_x() + bar.get_width() / 2.0, h),
                     xytext=(0, 3),
                     textcoords="offset points",
-                    ha="center", va="bottom", fontsize=8.2, fontweight="bold", color="#1E293B",
+                    ha="center", va="bottom", fontsize=7.2, fontweight="bold", color="#1E293B",
                 )
 
         if metric == "est_fmax_mhz":
             ax.axhline(100.0, linestyle=":", color="#16A34A", linewidth=1.3, label="100 MHz Constraint")
 
-        ymax = max(max(o_vals), max(x_vals), 1.0)
-        ax.set_ylim(0, ymax * 1.24)
+        ymax = max(max(o_vals), max(h_vals), max(x_vals), 1.0)
+        ax.set_ylim(0, ymax * 1.34)
         ax.set_xticks(x)
         ax.set_xticklabels(cfg_labels, fontsize=8.4)
         ax.set_ylabel(ylabel, fontsize=9.8, fontweight="bold", color="#0F172A")
@@ -315,6 +361,8 @@ def main() -> int:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     IMG_DIR.mkdir(parents=True, exist_ok=True)
 
+    validate_cache("sim", "--fresh-sim" in sys.argv)
+    validate_cache("synth", "--fresh-synth" in sys.argv)
     cases, ours, xil = build_depth_comparison()
     hw_rows = build_hardware_comparison()
 

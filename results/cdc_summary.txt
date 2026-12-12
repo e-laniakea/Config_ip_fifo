@@ -1,0 +1,4 @@
+Vivado OOC. 10 ns write clock, 7 ns read clock. Check physical skew again after routing.
+PASS config_fifo depth=64 bits=7 per direction, max delay 7 ns, bus skew constraint 7 ns
+PASS config_fifo_axis depth=64 bits=7 per direction, max delay 7 ns, bus skew constraint 7 ns
+PASS config_fifo_axis depth=512 bits=10 per direction, max delay 7 ns, bus skew constraint 7 ns

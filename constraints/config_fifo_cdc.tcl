@@ -23,6 +23,7 @@ if {[llength $wclk_obj] != 1 || [llength $rclk_obj] != 1} {
         if {![llength $stage0] || [llength $stage0] != [llength $stage1]} {
             error "config_fifo CDC $dir: missing or incomplete synchronizer endpoints"
         }
+        set src_bus {}
         foreach dst $stage0 {
             set dpin [get_pins -of_objects $dst -filter {REF_PIN_NAME == D}]
             set src [all_fanin -flat -startpoints_only -only_cells -to $dpin]
@@ -30,7 +31,15 @@ if {[llength $wclk_obj] != 1 || [llength $rclk_obj] != 1} {
                 error "config_fifo CDC $dir: expected one registered source for $dst"
             }
             set_max_delay -datapath_only -from $src -to $dst $min_period
+            lappend src_bus [lindex $src 0]
         }
+        if {[llength [lsort -unique $src_bus]] != [llength $stage0]} {
+            error "config_fifo CDC $dir has duplicated pointer sources"
+        }
+        # Apply one vector-wide skew constraint. A separate per-bit skew
+        # constraint would never compare the arrival times of adjacent bits.
+        set_bus_skew -from $src_bus -to $stage0 $min_period
+        puts "GRAY_BUS_SKEW $dir [llength $src_bus] bits $min_period ns"
         puts "config_fifo CDC $dir: constrained [llength $stage0] registered bit paths, limit $min_period ns"
     }
 

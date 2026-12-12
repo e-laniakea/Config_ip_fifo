@@ -1,0 +1,120 @@
+{
+  "sources": {
+    "rtl/config_fifo.v": "c2bcbf31bbc9e3eb8c4701fbcb25b9ba495a9450c03dfd353e6eceff03a9f9ed",
+    "rtl/config_fifo_axis.v": "f8fa6eb618939b1e0244d9a4fa677a24eb637d2941efd8887b678b24f8fa36ae",
+    "rtl/fifo_cdc_sync.v": "b0e5dd4f33daa6ac2a959d3dfa203cc126738cb3c53dbfdbe8e92942e180d029",
+    "rtl/fifo_fwft_adapter.v": "545499cc56eacf408b8db9b7573b1721d2c7b64a9dd029e9ceb128002888d0d4",
+    "rtl/fifo_mem.v": "b27dd00f28a4946a5b0a3e8e4e1efe876a1e94231e3fb3ae045594b5dda93b30",
+    "rtl/fifo_rptr_ctrl.v": "fdef2b8aa28cc1bf10bee619c93c149a0c710ca46062a9812eb734c1a367ec2b",
+    "rtl/fifo_rst_sync.v": "b40d4af896590ed527133db528c0f18a7a28c52f2ef463f7608d5f3f4facfc75",
+    "rtl/fifo_wptr_ctrl.v": "8377cef52cc0cdf042fd03a67df7daddd7a81d7f145974d8bd86168ae9dfe3e3",
+    "demo/rev4/pair.v": "eecd0ad5c79d47ac75ba0999a152d194bb246515513e256ffa549a90c9360b89",
+    "tb/uvm/rev4_axis.sv": "3a411c97fcd49def02c28b6860484362fceeb3550d80018797e7649fba137d1f"
+  },
+  "profiles": [
+    {
+      "slot": 0,
+      "steps": 309,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 0,
+      "stages": 2,
+      "hp": 0,
+      "file": "axis0.csv",
+      "sha256": "4e693873aad0de5f6315d2bcfa085ec4de2006248253e30e61439b432ce6879a"
+    },
+    {
+      "slot": 1,
+      "steps": 309,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 0,
+      "stages": 2,
+      "hp": 1,
+      "file": "axis1.csv",
+      "sha256": "3b9c5c210f2fa3fec6bf61aa2ed0aef84ca0a4446c3b198d6f653df18e449e78"
+    },
+    {
+      "slot": 2,
+      "steps": 309,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 0,
+      "stages": 3,
+      "hp": 0,
+      "file": "axis2.csv",
+      "sha256": "11eab0a56e2c9103de6e779ddda9cb64604a16f908bdf990672c9ad80b3d2aa8"
+    },
+    {
+      "slot": 3,
+      "steps": 309,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 0,
+      "stages": 3,
+      "hp": 1,
+      "file": "axis3.csv",
+      "sha256": "cdaf5ababf70647145ea65918d9d45dfb87456c2280dd1b50078820d57ae4522"
+    },
+    {
+      "slot": 4,
+      "steps": 370,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 1,
+      "stages": 2,
+      "hp": 0,
+      "file": "axis4.csv",
+      "sha256": "d862a18aaa880514c307a0f926baaa472cc8ca250dc419c13354583e7df74f81"
+    },
+    {
+      "slot": 5,
+      "steps": 370,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 1,
+      "stages": 2,
+      "hp": 1,
+      "file": "axis5.csv",
+      "sha256": "6db41490bafa1ebb3c38c4bc567fd7f5f462f6af2f6d3009704b91a2163fcdd8"
+    },
+    {
+      "slot": 6,
+      "steps": 414,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 1,
+      "stages": 3,
+      "hp": 0,
+      "file": "axis6.csv",
+      "sha256": "86701c0e95ac150089397e2741c3b4dbce0ea079a97b82da4bb8e74e7196087b"
+    },
+    {
+      "slot": 7,
+      "steps": 414,
+      "accepted": 64,
+      "delivered": 56,
+      "flushed": 8,
+      "held_checks": 4,
+      "async_mode": 1,
+      "stages": 3,
+      "hp": 1,
+      "file": "axis7.csv",
+      "sha256": "b7367748b182f4d9bd388c9fe22888d8bb86ea1789561d6c8c85e0e983600f4f"
+    }
+  ]
+}
